@@ -57,26 +57,11 @@ export const createProduct = async (data, userId = null) => {
                     categoryId: data.categoryId,
                     unitId: data.unitId || null,
                     isActive: data.isActive !== undefined ? data.isActive : undefined,
+                    isSellable: data.isSellable !== undefined ? data.isSellable : undefined,
                     image: data.image || null,
                     origin: data.origin || 'INDIA',
                     createdBy: userId || data.createdBy || null,
-                    bodyDesigns: data.bodyDesigns && data.bodyDesigns.length > 0 ? {
-                        create: data.bodyDesigns.map(design => ({
-                            name: design.name,
-                            type: design.type
-                        }))
-                    } : undefined,
-                    colours: data.colours && data.colours.length > 0 ? {
-                        create: data.colours.map(colour => ({
-                            name: colour.name,
-                            type: colour.type
-                        }))
-                    } : undefined,
                 },
-                include: {
-                    bodyDesigns: true,
-                    colours: true
-                }
             });
         });
 
@@ -87,7 +72,7 @@ export const createProduct = async (data, userId = null) => {
     }
 };
 
-export const getAllProducts = async (page = 1, limit = 10, search = '', statusFilter = 'ALL', categoryId = 'ALL', stockFilter = 'ALL', unitId = 'ALL', minimal = false) => {
+export const getAllProducts = async (page = 1, limit = 10, search = '', statusFilter = 'ALL', categoryId = 'ALL', stockFilter = 'ALL', unitId = 'ALL', minimal = false, isSellable = 'ALL') => {
     try {
         const skip = (page - 1) * limit;
         const take = parseInt(limit);
@@ -104,6 +89,12 @@ export const getAllProducts = async (page = 1, limit = 10, search = '', statusFi
             where.isActive = true;
         } else if (statusFilter === 'INACTIVE') {
             where.isActive = false;
+        }
+
+        if (isSellable === 'true' || isSellable === true) {
+            where.isSellable = true;
+        } else if (isSellable === 'false' || isSellable === false) {
+            where.isSellable = false;
         }
 
         if (categoryId && categoryId !== 'ALL') {
@@ -142,6 +133,7 @@ export const getAllProducts = async (page = 1, limit = 10, search = '', statusFi
             name: true,
             code: true,
             stockQuantity: true,
+            isSellable: true,
             unitId: true,
             unit: { select: { id: true, name: true, shortName: true } },
             category: { select: { id: true, name: true } }
@@ -152,6 +144,7 @@ export const getAllProducts = async (page = 1, limit = 10, search = '', statusFi
             stockQuantity: true,
             lowStockThreshold: true,
             isActive: true,
+            isSellable: true,
             image: true,
             origin: true,
             categoryId: true,
@@ -172,12 +165,6 @@ export const getAllProducts = async (page = 1, limit = 10, search = '', statusFi
                     name: true,
                     shortName: true
                 }
-            },
-            bodyDesigns: {
-                select: { id: true, name: true, type: true }
-            },
-            colours: {
-                select: { id: true, name: true, type: true }
             }
         };
 
@@ -249,12 +236,6 @@ export const getProductById = async (id) => {
                 },
                 unit: {
                     select: { id: true, name: true, shortName: true }
-                },
-                bodyDesigns: {
-                    select: { id: true, name: true, type: true }
-                },
-                colours: {
-                    select: { id: true, name: true, type: true }
                 }
             }
         });
@@ -315,39 +296,16 @@ export const updateProduct = async (id, data, userId = null) => {
             if (data.categoryId !== undefined) updateData.categoryId = data.categoryId;
             if (data.unitId !== undefined) updateData.unitId = data.unitId;
             if (data.isActive !== undefined) updateData.isActive = data.isActive;
+            if (data.isSellable !== undefined) updateData.isSellable = data.isSellable;
             if (data.image !== undefined) {
                 updateData.image = data.image;
             }
             if (data.origin !== undefined) updateData.origin = data.origin;
             if (userId || data.updatedBy) updateData.updatedBy = userId || data.updatedBy;
 
-            if (data.bodyDesigns !== undefined) {
-                updateData.bodyDesigns = {
-                    deleteMany: {},
-                    create: data.bodyDesigns.map(design => ({
-                        name: design.name,
-                        type: design.type
-                    }))
-                };
-            }
-            
-            if (data.colours !== undefined) {
-                updateData.colours = {
-                    deleteMany: {},
-                    create: data.colours.map(colour => ({
-                        name: colour.name,
-                        type: colour.type
-                    }))
-                };
-            }
-
             const updatedProduct = await tx.product.update({
                 where: { id },
                 data: updateData,
-                include: {
-                    bodyDesigns: true,
-                    colours: true
-                }
             });
 
             if (data.image !== undefined && existing.image && existing.image !== data.image) {

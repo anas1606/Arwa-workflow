@@ -264,6 +264,33 @@ export default function Product() {
       ) : <span className="text-sm font-medium text-grey-text-strong">-</span>,
     },
     {
+      key: 'isSellable',
+      label: 'Sellable',
+      ...(canUpdate ? {
+        type: 'toggle',
+        onChange: async (row, newValue) => {
+          try {
+            setProductsData(prev => prev.map(p => p.id === row.id ? { ...p, isSellable: newValue } : p));
+            const res = await updateProductApi(row.id, { isSellable: newValue });
+            if (res.data?.success) {
+              toast.success('Product sellable status updated');
+            } else {
+              throw new Error(res.data?.message || 'Failed to update sellable status');
+            }
+          } catch (error) {
+            setProductsData(prev => prev.map(p => p.id === row.id ? { ...p, isSellable: !newValue } : p));
+            toast.error(error.message || 'Error updating sellable status');
+          }
+        }
+      } : {
+        render: (row) => (
+          <span className={`badge ${row.isSellable ? 'bg-success-subtle text-success-text' : 'bg-grey-subtle text-grey-text'}`}>
+            {row.isSellable ? 'Sellable' : 'Not Sellable'}
+          </span>
+        )
+      })
+    },
+    {
       key: 'isActive',
       label: 'Status',
       ...(canUpdate ? {

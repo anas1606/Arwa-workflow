@@ -18,8 +18,8 @@ export default async function handler(req, res) {
     try {
         switch (method) {
             case 'GET': {
-                const { page = 1, limit = 10, search = '', status = 'ALL', categoryId = 'ALL', stock = 'ALL', unitId = 'ALL', minimal = 'false' } = req.query;
-                const result = await getAllProducts(page, limit, search, status, categoryId, stock, unitId, minimal === 'true');
+                const { page = 1, limit = 10, search = '', status = 'ALL', categoryId = 'ALL', stock = 'ALL', unitId = 'ALL', minimal = 'false', isSellable = 'ALL' } = req.query;
+                const result = await getAllProducts(page, limit, search, status, categoryId, stock, unitId, minimal === 'true', isSellable);
                 if (result.success) return successResponse(res, 'Products fetched successfully', result.data);
                 return errorResponse(res, 'Failed to fetch Products', result.message);
             }
@@ -30,9 +30,8 @@ export default async function handler(req, res) {
                 const body = { ...req.body };
                 if (body.stockQuantity !== undefined) body.stockQuantity = parseFloat(body.stockQuantity);
                 if (body.lowStockThreshold !== undefined) body.lowStockThreshold = parseFloat(body.lowStockThreshold);
-                if (body.isActive !== undefined) body.isActive = body.isActive === 'true';
-                if (body.bodyDesigns) body.bodyDesigns = JSON.parse(body.bodyDesigns);
-                if (body.colours) body.colours = JSON.parse(body.colours);
+                if (body.isActive !== undefined) body.isActive = body.isActive === true || body.isActive === 'true';
+                if (body.isSellable !== undefined) body.isSellable = body.isSellable === true || body.isSellable === 'true';
                 if (req.file && req.file.path) body.image = req.file.path;
 
                 const validationResult = createProductSchema.safeParse(body);

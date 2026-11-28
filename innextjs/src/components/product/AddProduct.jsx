@@ -1,6 +1,6 @@
 import React, { useState, useId } from 'react';
 import { useRouter } from 'next/router';
-import { Package, Plus, Minus, Upload, Image as ImageIcon, Edit2, Trash2 } from 'lucide-react';
+import { Package, Upload, Image as ImageIcon, Edit2, Trash2 } from 'lucide-react';
 import Button from '@/common/buttons/Button';
 import Input from '@/common/input/Input';
 import AsyncSelectInput from '@/common/input/AsyncSelectInput';
@@ -16,13 +16,11 @@ export default function AddProduct() {
   const [lowStockThreshold, setLowStockThreshold] = useState('10');
   const [unit, setUnit] = useState(null);
   const [isActive, setIsActive] = useState(true);
+  const [isSellable, setIsSellable] = useState(true);
   const [origin, setOrigin] = useState('INDIA');
   
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState('');
-  
-  const [bodyDesigns, setBodyDesigns] = useState([{ name: '', type: 'STANDARD' }]);
-  const [colours, setColours] = useState([{ name: '', type: 'STANDARD' }]);
 
   const [error, setError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -76,13 +74,8 @@ export default function AddProduct() {
       if (category?.value) formData.append('categoryId', category.value);
       if (unit?.value) formData.append('unitId', unit.value);
       formData.append('isActive', isActive);
+      formData.append('isSellable', isSellable);
       formData.append('origin', origin);
-      
-      const filteredBodyDesigns = bodyDesigns.filter(d => d.name.trim() !== '');
-      if (filteredBodyDesigns.length > 0) formData.append('bodyDesigns', JSON.stringify(filteredBodyDesigns));
-      
-      const filteredColours = colours.filter(c => c.name.trim() !== '');
-      if (filteredColours.length > 0) formData.append('colours', JSON.stringify(filteredColours));
 
       if (imageFile) {
         formData.append('image', imageFile);
@@ -281,139 +274,26 @@ export default function AddProduct() {
               </div>
             </div>
 
-            {/* Variations */}
-            <div className="bg-white rounded-md border border-grey-border shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-grey-border flex items-center justify-between">
-                <h3 className="text-[15px] font-bold text-grey-text-strong">Variations <span className="text-sm font-normal text-grey-muted ml-1">(Optional)</span></h3>
+            {/* Sellable Product */}
+            <div className="bg-white rounded-md border border-grey-border shadow-sm overflow-hidden p-6 flex items-center justify-between">
+              <div>
+                <h3 className="text-[15px] font-bold text-grey-text-strong">Sellable Product</h3>
+                <p className="text-sm text-grey-muted mt-1">Mark if this is a final product sold to customers (uncheck for raw/component products).</p>
               </div>
-              <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-2 ">
-                {/* Body Designs */}
-                <div className="flex flex-col gap-3">
-                  <label className="text-xs font-bold text-grey-text-strong uppercase tracking-wider mb-1">
-                    Body Designs
-                  </label>
-                  
-                  {bodyDesigns.length > 0 && (
-                    <div className="flex items-center gap-2 sm:gap-4 pr-[5.5rem] px-1">
-                      <div className="flex-1 text-xs font-semibold text-grey-text-strong">Design Name</div>
-                      <div className="w-28 sm:w-48 text-xs font-semibold text-grey-text-strong">Type</div>
-                    </div>
-                  )}
-
-                  {bodyDesigns.map((design, index) => (
-                    <div key={index} className="flex items-center gap-2 sm:gap-4 group">
-                      <div className="flex-1 min-w-0">
-                        <Input type="text" placeholder="e.g. Elegant Curves" value={design.name} onChange={(e) => {
-                          const newDesigns = [...bodyDesigns];
-                          newDesigns[index].name = e.target.value;
-                          setBodyDesigns(newDesigns);
-                        }} />
-                      </div>
-                      <div className="w-28 sm:w-48 shrink-0">
-                        <Input type="select" value={design.type} onChange={(e) => {
-                          const newDesigns = [...bodyDesigns];
-                          newDesigns[index].type = e.target.value;
-                          setBodyDesigns(newDesigns);
-                        }} options={[{label: 'Standard', value: 'STANDARD'}, {label: 'Non-Standard', value: 'NON_STANDARD'}]} hidePlaceholder />
-                      </div>
-                      
-                      {bodyDesigns.length === 1 ? (
-                        <>
-                          <button type="button" onClick={() => setBodyDesigns([...bodyDesigns, { name: '', type: 'STANDARD' }])} className="h-10 w-10 flex-shrink-0 bg-primary hover:bg-primary-dark text-white rounded-md transition-colors flex items-center justify-center">
-                            <Plus className="w-5 h-5" />
-                          </button>
-                          <div className="w-10 flex-shrink-0" />
-                        </>
-                      ) : (
-                        <>
-                          <button type="button" onClick={() => {
-                            const newDesigns = [...bodyDesigns];
-                            newDesigns.splice(index, 1);
-                            setBodyDesigns(newDesigns);
-                          }} className="h-10 w-10 flex-shrink-0 bg-danger-main hover:bg-danger-dark text-white rounded-md transition-colors flex items-center justify-center">
-                            <Minus className="w-5 h-5" />
-                          </button>
-
-                          {index === bodyDesigns.length - 1 ? (
-                            <button type="button" onClick={() => setBodyDesigns([...bodyDesigns, { name: '', type: 'STANDARD' }])} className="h-10 w-10 flex-shrink-0 bg-primary hover:bg-primary-dark text-white rounded-md transition-colors flex items-center justify-center">
-                              <Plus className="w-5 h-5" />
-                            </button>
-                          ) : (
-                            <div className="w-10 flex-shrink-0" />
-                          )}
-                        </>
-                      )}
-                    </div>
-                  ))}
-
-                  {bodyDesigns.length === 0 && (
-                    <Button variant="secondary" size="sm" icon={Plus} text="Add Body Design" type="button" onClick={() => setBodyDesigns([{ name: '', type: 'STANDARD' }])} className="self-start mt-2" />
-                  )}
-                </div>
-
-                {/* Colours */}
-                <div className="flex flex-col gap-3 pt-8 lg:pt-0 ">
-                  <label className="text-xs font-bold text-grey-text-strong uppercase tracking-wider mb-1">
-                    Colours
-                  </label>
-                  
-                  {colours.length > 0 && (
-                    <div className="flex items-center gap-2 sm:gap-4 pr-[5.5rem] px-1">
-                      <div className="flex-1 text-xs font-semibold text-grey-text-strong">Colour Name</div>
-                      <div className="w-28 sm:w-48 text-xs font-semibold text-grey-text-strong">Type</div>
-                    </div>
-                  )}
-
-                  {colours.map((colour, index) => (
-                    <div key={index} className="flex items-center gap-2 sm:gap-4 group">
-                      <div className="flex-1 min-w-0">
-                        <Input type="text" placeholder="e.g. Matte Black" value={colour.name} onChange={(e) => {
-                          const newColours = [...colours];
-                          newColours[index].name = e.target.value;
-                          setColours(newColours);
-                        }} />
-                      </div>
-                      <div className="w-28 sm:w-48 shrink-0">
-                        <Input type="select" value={colour.type} onChange={(e) => {
-                          const newColours = [...colours];
-                          newColours[index].type = e.target.value;
-                          setColours(newColours);
-                        }} options={[{label: 'Standard', value: 'STANDARD'}, {label: 'Non-Standard', value: 'NON_STANDARD'}]} hidePlaceholder />
-                      </div>
-                      
-                      {colours.length === 1 ? (
-                        <>
-                          <button type="button" onClick={() => setColours([...colours, { name: '', type: 'STANDARD' }])} className="h-10 w-10 flex-shrink-0 bg-primary hover:bg-primary-dark text-white rounded-md transition-colors flex items-center justify-center">
-                            <Plus className="w-5 h-5" />
-                          </button>
-                          <div className="w-10 flex-shrink-0" />
-                        </>
-                      ) : (
-                        <>
-                          <button type="button" onClick={() => {
-                            const newColours = [...colours];
-                            newColours.splice(index, 1);
-                            setColours(newColours);
-                          }} className="h-10 w-10 flex-shrink-0 bg-danger-main hover:bg-danger-dark text-white rounded-md transition-colors flex items-center justify-center">
-                            <Minus className="w-5 h-5" />
-                          </button>
-
-                          {index === colours.length - 1 ? (
-                            <button type="button" onClick={() => setColours([...colours, { name: '', type: 'STANDARD' }])} className="h-10 w-10 flex-shrink-0 bg-primary hover:bg-primary-dark text-white rounded-md transition-colors flex items-center justify-center">
-                              <Plus className="w-5 h-5" />
-                            </button>
-                          ) : (
-                            <div className="w-10 flex-shrink-0" />
-                          )}
-                        </>
-                      )}
-                    </div>
-                  ))}
-
-                  {colours.length === 0 && (
-                    <Button variant="secondary" size="sm" icon={Plus} text="Add Colour" type="button" onClick={() => setColours([{ name: '', type: 'STANDARD' }])} className="self-start mt-2" />
-                  )}
-                </div>
+              <div className="flex items-center gap-3">
+                <label htmlFor="add-product-sellable-toggle" className="text-sm font-medium text-grey-text cursor-pointer">
+                  {isSellable ? <span className="text-success-main font-semibold">Sellable</span> : <span className="text-grey-muted">Not Sellable</span>}
+                </label>
+                <button
+                  type="button"
+                  id="add-product-sellable-toggle"
+                  onClick={() => setIsSellable(!isSellable)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${isSellable ? 'bg-primary' : 'bg-grey-border'}`}
+                  aria-pressed={isSellable}
+                >
+                  <span className="sr-only">Toggle sellable</span>
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${isSellable ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
               </div>
             </div>
 

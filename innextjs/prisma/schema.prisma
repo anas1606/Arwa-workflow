@@ -100,6 +100,7 @@ model Product {
   code              String?             @unique
   stockQuantity     Float               @default(0) @map("stock_quantity")
   isActive          Boolean             @default(true) @map("is_active")
+  isSellable        Boolean             @default(false) @map("is_sellable")
   categoryId        String              @map("category_id")
   unitId            String?             @map("unit_id")
   createdAt         DateTime            @default(now()) @map("created_at")
@@ -114,8 +115,6 @@ model Product {
   origin            OriginType?         @default(INDIA)
   category          Category            @relation(fields: [categoryId], references: [id])
   unit              Unit?               @relation(fields: [unitId], references: [id])
-  bodyDesigns       ProductBodyDesign[]
-  colours           ProductColour[]
   orderLines        OrderLine[]
   bomsAsMainProduct Bom[]               @relation("MainProductBoms")
   bomsAsComponent   BomItem[]           @relation("BomItemProducts")
@@ -192,23 +191,33 @@ model RolePermission {
   @@unique([security_role_id, module_key])
 }
 
-model ProductBodyDesign {
+model BodyDesign {
   id         String       @id @default(uuid())
-  productId  String       @map("product_id")
   name       String
-  type       StandardType
+  type       StandardType @default(STANDARD)
+  isActive   Boolean      @default(true) @map("is_active")
   createdAt  DateTime     @default(now()) @map("created_at")
-  product    Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdBy  String?      @map("created_by")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+  updatedBy  String?      @map("updated_by")
+  is_deleted Boolean      @default(false)
+  deletedAt  DateTime?    @map("deleted_at")
+  deletedBy  String?      @map("deleted_by")
   orderLines OrderLine[]
 }
 
-model ProductColour {
+model Colour {
   id         String       @id @default(uuid())
-  productId  String       @map("product_id")
   name       String
-  type       StandardType
+  type       StandardType @default(STANDARD)
+  isActive   Boolean      @default(true) @map("is_active")
   createdAt  DateTime     @default(now()) @map("created_at")
-  product    Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdBy  String?      @map("created_by")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+  updatedBy  String?      @map("updated_by")
+  is_deleted Boolean      @default(false)
+  deletedAt  DateTime?    @map("deleted_at")
+  deletedBy  String?      @map("deleted_by")
   orderLines OrderLine[]
 }
 
@@ -313,8 +322,8 @@ model OrderLine {
 
   order      Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product    Product            @relation(fields: [productId], references: [id])
-  bodyDesign ProductBodyDesign? @relation(fields: [bodyDesignId], references: [id])
-  colour     ProductColour?     @relation(fields: [colourId], references: [id])
+  bodyDesign BodyDesign? @relation(fields: [bodyDesignId], references: [id])
+  colour     Colour?     @relation(fields: [colourId], references: [id])
   brand      Brand?             @relation(fields: [brandId], references: [id])
   sticker    Sticker?           @relation(fields: [stickerId], references: [id])
   packaging  Packaging?         @relation(fields: [packagingId], references: [id])

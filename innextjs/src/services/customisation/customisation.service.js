@@ -8,24 +8,22 @@ export const getAllCustomisations = async (page = 1, limit = 10, search = '', ca
 
 export const getCustomisationKpis = async () => {
     try {
-        const totalProducts = await prisma.product.count({ where: { is_deleted: false } });
-        const customerBrands = await prisma.brand.count({ where: { is_deleted: false } });
-        const panelStickers = await prisma.sticker.count({ where: { is_deleted: false } });
-        const configuredProducts = await prisma.product.count({
-            where: {
-                is_deleted: false,
-                bodyDesigns: { some: {} },
-                colours: { some: {} }
-            }
-        });
+        const [totalProducts, totalBodyDesigns, totalColours, customerBrands, panelStickers] = await Promise.all([
+            prisma.product.count({ where: { is_deleted: false } }),
+            prisma.bodyDesign.count({ where: { is_deleted: false } }),
+            prisma.colour.count({ where: { is_deleted: false } }),
+            prisma.brand.count({ where: { is_deleted: false } }),
+            prisma.sticker.count({ where: { is_deleted: false } }),
+        ]);
         
         return {
             success: true,
             data: {
                 totalProducts,
+                totalBodyDesigns,
+                totalColours,
                 customerBrands,
-                panelStickers,
-                configuredProducts
+                panelStickers
             }
         };
     } catch (error) {

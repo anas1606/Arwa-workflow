@@ -34,9 +34,8 @@ export default async function handler(req, res) {
                 const body = { ...req.body };
                 if (body.stockQuantity !== undefined) body.stockQuantity = parseFloat(body.stockQuantity);
                 if (body.lowStockThreshold !== undefined) body.lowStockThreshold = parseFloat(body.lowStockThreshold);
-                if (body.isActive !== undefined) body.isActive = body.isActive === 'true';
-                if (body.bodyDesigns) body.bodyDesigns = JSON.parse(body.bodyDesigns);
-                if (body.colours) body.colours = JSON.parse(body.colours);
+                if (body.isActive !== undefined) body.isActive = body.isActive === true || body.isActive === 'true';
+                if (body.isSellable !== undefined) body.isSellable = body.isSellable === true || body.isSellable === 'true';
                 
                 if (req.file && req.file.path) {
                     body.image = req.file.path;
