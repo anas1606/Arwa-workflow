@@ -17,14 +17,14 @@ export const createOrder = async (data, userId = null) => {
                     } else if (line.stickerId && line.stickerId !== 'default' && line.stickerId !== null) {
                         lineType = 'CUSTOMIZE';
                     } else if (line.bodyDesignId) {
-                        const bd = await tx.productBodyDesign.findUnique({ where: { id: line.bodyDesignId } });
+                        const bd = await tx.bodyDesign.findUnique({ where: { id: line.bodyDesignId } });
                         if (bd && bd.type === 'NON_STANDARD') {
                             lineType = 'CUSTOMIZE';
                         }
                     } 
                     
                     if (lineType === 'STANDARD' && line.colourId) {
-                        const c = await tx.productColour.findUnique({ where: { id: line.colourId } });
+                        const c = await tx.colour.findUnique({ where: { id: line.colourId } });
                         if (c && c.type === 'NON_STANDARD') {
                             lineType = 'CUSTOMIZE';
                         }
@@ -378,14 +378,14 @@ export const updateOrder = async (id, data, userId = null) => {
                     } else if (line.stickerId && line.stickerId !== 'default' && line.stickerId !== null) {
                         lineType = 'CUSTOMIZE';
                     } else if (line.bodyDesignId) {
-                        const bd = await tx.productBodyDesign.findUnique({ where: { id: line.bodyDesignId } });
+                        const bd = await tx.bodyDesign.findUnique({ where: { id: line.bodyDesignId } });
                         if (bd && bd.type === 'NON_STANDARD') {
                             lineType = 'CUSTOMIZE';
                         }
                     } 
                     
                     if (lineType === 'STANDARD' && line.colourId) {
-                        const c = await tx.productColour.findUnique({ where: { id: line.colourId } });
+                        const c = await tx.colour.findUnique({ where: { id: line.colourId } });
                         if (c && c.type === 'NON_STANDARD') {
                             lineType = 'CUSTOMIZE';
                         }
@@ -716,5 +716,106 @@ export const getOrderFilters = async (type = null, search = '') => {
     } catch (error) {
         console.error('Error fetching order filters:', error);
         return { success: false, message: error.message };
+    }
+};
+
+export const getLastOrderLineSpecs = async (customerId, productId, excludeOrderId = null) => {
+    try {
+        if (!customerId || !productId) {
+            return { success: false, message: 'Customer ID and Product ID are required' };
+        }
+
+        const lastLine = await prisma.orderLine.findFirst({
+            where: {
+                productId,
+                order: {
+                    customerId,
+                    is_deleted: false,
+                    status: { not: 'CANCELLED' },
+                    ...(excludeOrderId ? { id: { not: excludeOrderId } } : {})
+                }
+            },
+            orderBy: [
+                { order: { createdAt: 'desc' } },
+                { createdAt: 'desc' }
+            ],
+            select: {
+                bodyDesignId: true,
+                colourId: true,
+                brandId: true,
+                stickerId: true,
+                isDefaultSticker: true,
+                accessoriesType: true,
+                accessoriesNote: true,
+                packingType: true,
+                packingNote: true,
+                packagingId: true,
+                isDefaultPackaging: true,
+                order: {
+                    select: {
+                        id: true,
+                        orderNumber: true
+                    }
+                },
+                bodyDesign: { select: { id: true, name: true, isActive: true, is_deleted: true } },
+                colour: { select: { id: true, name: true, isActive: true, is_deleted: true } },
+                brand: { select: { id: true, brandname: true, is_deleted: true } },
+                sticker: { select: { id: true, name: true, is_deleted: true } },
+                packaging: { select: { id: true, name: true, is_deleted: true } },
+            }
+        });
+
+        if (!lastLine) {
+            return { success: true, data: null };
+        }
+
+        let defaultStickerLabel = 'Arwa Default Sticker';
+        let defaultPackagingLabel = 'Default Packaging';
+        if (lastLine.isDefaultSticker || lastLine.isDefaultPackaging) {
+            const settings = await prisma.setting.findMany({
+                where: {
+                    key: { in: ['DEFAULT_STICKER_LABEL', 'DEFAULT_PACKAGING_LABEL'] },
+                    is_deleted: false
+                },
+                select: { key: true, value: true }
+            });
+            const sMap = {};
+            settings.forEach(s => { sMap[s.key] = s.value; });
+            if (sMap.DEFAULT_STICKER_LABEL) defaultStickerLabel = sMap.DEFAULT_STICKER_LABEL;
+            if (sMap.DEFAULT_PACKAGING_LABEL) defaultPackagingLabel = sMap.DEFAULT_PACKAGING_LABEL;
+        }
+
+        const validBodyDesign = lastLine.bodyDesign && !lastLine.bodyDesign.is_deleted && lastLine.bodyDesign.isActive;
+        const validColour = lastLine.colour && !lastLine.colour.is_deleted && lastLine.colour.isActive;
+        const validBrand = lastLine.brand && !lastLine.brand.is_deleted;
+        const validSticker = lastLine.sticker && !lastLine.sticker.is_deleted;
+        const validPackaging = lastLine.packaging && !lastLine.packaging.is_deleted;
+
+        return {
+            success: true,
+            data: {
+                orderId: lastLine.order?.id || null,
+                orderNumber: lastLine.order?.orderNumber || null,
+                specs: {
+                    bodyDesignId: validBodyDesign ? lastLine.bodyDesignId : '',
+                    bodyDesignIdName: validBodyDesign ? lastLine.bodyDesign.name : '',
+                    colourId: validColour ? lastLine.colourId : '',
+                    colourIdName: validColour ? lastLine.colour.name : '',
+                    brandId: validBrand ? lastLine.brandId : '',
+                    brandIdName: validBrand ? lastLine.brand.brandname : '',
+                    stickerId: lastLine.isDefaultSticker ? 'default' : (validBrand && validSticker ? lastLine.stickerId : ''),
+                    stickerIdName: lastLine.isDefaultSticker ? defaultStickerLabel : (validBrand && validSticker ? lastLine.sticker.name : ''),
+                    accessoriesType: lastLine.accessoriesType || 'STANDARD',
+                    accessoriesNote: lastLine.accessoriesNote || '',
+                    packingType: lastLine.packingType || 'STANDARD',
+                    packingNote: lastLine.packingNote || '',
+                    packagingId: lastLine.isDefaultPackaging ? 'default' : (validPackaging ? lastLine.packagingId : ''),
+                    packagingIdName: lastLine.isDefaultPackaging ? defaultPackagingLabel : (validPackaging ? lastLine.packaging.name : ''),
+                }
+            }
+        };
+    } catch (error) {
+        console.error('Error in getLastOrderLineSpecs service:', error);
+        return { success: false, message: error.message || 'Failed to fetch last order line specs' };
     }
 };

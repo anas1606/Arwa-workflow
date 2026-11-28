@@ -128,12 +128,13 @@ export const updateUnitApi = async (id, payload) => {
 export const deleteUnitApi = (id, deletedBy = null) => deleteData(`unit/${id}`, { data: { deletedBy } });
 
 // product
-export const getProductsApi = async (page = 1, limit = 10, search = '', status = 'ALL', categoryId = 'ALL', stock = 'ALL', unitId = 'ALL', minimal = false) => {
+export const getProductsApi = async (page = 1, limit = 10, search = '', status = 'ALL', categoryId = 'ALL', stock = 'ALL', unitId = 'ALL', minimal = false, isSellable = 'ALL') => {
   const params = { page, limit };
   if (search) params.search = search;
   if (status && status !== 'ALL') params.status = status;
   if (categoryId && categoryId !== 'ALL') params.categoryId = categoryId;
   if (stock && stock !== 'ALL') params.stock = stock;
+  if (isSellable !== undefined && isSellable !== 'ALL') params.isSellable = isSellable;
   if (unitId && unitId !== 'ALL') params.unitId = unitId;
   if (minimal) params.minimal = true;
   return await fetchDataWithParams('product', params);
@@ -146,7 +147,13 @@ export const getProductByIdApi = async (id) => {
 export const createProductApi = (payload) => userPostFormData("product", payload);
 
 export const updateProductApi = async (id, payload) => {
-  return await userPutFormData(`product/${id}`, payload);
+  const formData = new FormData();
+  Object.entries(payload).forEach(([key, value]) => {
+    if (value !== undefined && value !== null) {
+      formData.append(key, typeof value === 'object' ? JSON.stringify(value) : value);
+    }
+  });
+  return await userPutFormData(`product/${id}`, formData);
 };
 
 export const deleteProductApi = (id, deletedBy = null) => deleteData(`product/${id}`, { data: { deletedBy } });
@@ -155,21 +162,31 @@ export const getProductKpisApi = async () => {
   return await fetchData('product/kpi');
 };
 
-export const getBodyDesignsApi = async (page = 1, limit = 10, search = '', productId = 'ALL', minimal = false) => {
+export const getBodyDesignsApi = async (page = 1, limit = 10, search = '', status = 'ALL', minimal = false) => {
   const params = { page, limit };
   if (search) params.search = search;
-  if (productId && productId !== 'ALL') params.productId = productId;
+  if (status && status !== 'ALL') params.status = status;
   if (minimal) params.minimal = true;
   return await fetchDataWithParams('product/body-design', params);
 };
 
-export const getColoursApi = async (page = 1, limit = 10, search = '', productId = 'ALL', minimal = false) => {
+export const createBodyDesignApi = async (payload) => postData('product/body-design', payload);
+export const updateBodyDesignApi = async (id, payload) => putData(`product/body-design/${id}`, payload);
+export const deleteBodyDesignApi = (id) => deleteData(`product/body-design/${id}`);
+export const getBodyDesignKpisApi = async () => fetchDataWithParams('product/body-design', { kpi: true });
+
+export const getColoursApi = async (page = 1, limit = 10, search = '', status = 'ALL', minimal = false) => {
   const params = { page, limit };
   if (search) params.search = search;
-  if (productId && productId !== 'ALL') params.productId = productId;
+  if (status && status !== 'ALL') params.status = status;
   if (minimal) params.minimal = true;
   return await fetchDataWithParams('product/colour', params);
 };
+
+export const createColourApi = async (payload) => postData('product/colour', payload);
+export const updateColourApi = async (id, payload) => putData(`product/colour/${id}`, payload);
+export const deleteColourApi = (id) => deleteData(`product/colour/${id}`);
+export const getColourKpisApi = async () => fetchDataWithParams('product/colour', { kpi: true });
 
 // Users
 export const getUsersApi = async (page = 1, limit = 10, search = '') => {
@@ -249,6 +266,12 @@ export const getOrderFiltersApi = async (type = '', search = '') => {
 
 export const getOrderByIdApi = async (id) => {
   return await fetchData(`order/${id}`);
+};
+
+export const getLastOrderLineSpecsApi = async (customerId, productId, excludeOrderId = null) => {
+  const params = { customerId, productId };
+  if (excludeOrderId) params.excludeOrderId = excludeOrderId;
+  return await fetchDataWithParams('order/last-specs', params);
 };
 
 export const createOrderApi = (payload) => postData("order", payload);

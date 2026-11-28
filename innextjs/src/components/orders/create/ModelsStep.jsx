@@ -51,7 +51,7 @@ export default function ModelsStep({
     setIsProductsLoading(true);
     try {
       const categoryFilter = modelCategory === 'All categories' ? 'ALL' : modelCategory;
-      const res = await getProductsApi(1, 10, debouncedQuery, 'ALL', categoryFilter, 'ALL', 'ALL', true);
+      const res = await getProductsApi(1, 10, debouncedQuery, 'ALL', categoryFilter, 'ALL', 'ALL', true, 'true');
       if (res.data?.success) {
         setProducts(res.data.data.data || []);
       }

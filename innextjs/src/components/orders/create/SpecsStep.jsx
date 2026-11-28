@@ -50,10 +50,10 @@ export default function SpecsStep({
     fetchSettings();
   }, []);
 
-  const loadBodyDesignOptions = React.useCallback(async (inputValue, productId) => {
-    if (!productId) return [];
+  const loadBodyDesignOptions = React.useCallback(async (inputValue) => {
     try {
-      const res = await getBodyDesignsApi(1, 10, inputValue, productId, true);
+      const limit = inputValue?.trim() ? 20 : 5;
+      const res = await getBodyDesignsApi(1, limit, inputValue || '', 'ACTIVE', true);
       if (res.data?.success) {
         return (res.data.data || []).map(d => ({ label: d.name, value: d.id }));
       }
@@ -61,10 +61,10 @@ export default function SpecsStep({
     return [];
   }, []);
 
-  const loadColourOptions = React.useCallback(async (inputValue, productId) => {
-    if (!productId) return [];
+  const loadColourOptions = React.useCallback(async (inputValue) => {
     try {
-      const res = await getColoursApi(1, 10, inputValue, productId, true);
+      const limit = inputValue?.trim() ? 20 : 5;
+      const res = await getColoursApi(1, limit, inputValue || '', 'ACTIVE', true);
       if (res.data?.success) {
         return (res.data.data || []).map(c => ({ label: c.name, value: c.id }));
       }
@@ -354,11 +354,12 @@ export default function SpecsStep({
                         label="Body Design"
                         required
                         className="!text-sm bg-white"
+                        placeholder="Select or search body design..."
                         value={activeLine?.specs?.bodyDesignId ? { label: activeLine?.specs?.bodyDesignIdName || 'Selected', value: activeLine?.specs?.bodyDesignId } : null}
                         onChange={opt => handleUpdateSpec(activeSpecLineIndex, 'bodyDesignId', opt?.value || '', opt ? [opt] : [])}
-                        loadOptions={(inputValue) => loadBodyDesignOptions(inputValue, activeLine?.model?.id)}
+                        loadOptions={(inputValue) => loadBodyDesignOptions(inputValue)}
                         defaultOptions={true}
-                        key={`bodyDesign-${activeLine?.model?.id}`}
+                        key="bodyDesign"
                       />
                     </div>
                     <div>
@@ -366,11 +367,12 @@ export default function SpecsStep({
                         label="Body Color"
                         required
                         className="!text-sm bg-white"
+                        placeholder="Select or search body colour..."
                         value={activeLine?.specs?.colourId ? { label: activeLine?.specs?.colourIdName || 'Selected', value: activeLine?.specs?.colourId } : null}
                         onChange={opt => handleUpdateSpec(activeSpecLineIndex, 'colourId', opt?.value || '', opt ? [opt] : [])}
-                        loadOptions={(inputValue) => loadColourOptions(inputValue, activeLine?.model?.id)}
+                        loadOptions={(inputValue) => loadColourOptions(inputValue)}
                         defaultOptions={true}
-                        key={`colour-${activeLine?.model?.id}`}
+                        key="colour"
                       />
                     </div>
                     <div>

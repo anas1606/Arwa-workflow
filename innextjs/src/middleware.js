@@ -6,7 +6,10 @@ const JWT_SECRET = process.env.JWT_SECRET;
 // Map API routes to their corresponding module keys for permission checks
 const moduleMap = {
     '/api/v1/category': 'categories',
+    '/api/v1/product/body-design': 'customisation',
+    '/api/v1/product/colour': 'customisation',
     '/api/v1/product': 'products',
+    '/api/v1/customisation': 'customisation',
     '/api/v1/customer': 'customers',
     '/api/v1/unit': 'units',
     '/api/v1/brand': 'customisation',
@@ -60,12 +63,13 @@ export async function middleware(req) {
                              (decoded.role && decoded.role.toLowerCase().replace(/[^a-z0-9]/g, '') === 'superadmin');
 
         if (!isSuperAdmin) {
-            // Find which module they are accessing
+            // Find which module they are accessing (longest matching prefix wins)
             let matchedModuleKey = null;
+            let longestMatchLength = 0;
             for (const [route, moduleKey] of Object.entries(moduleMap)) {
-                if (pathname.startsWith(route)) {
+                if (pathname.startsWith(route) && route.length > longestMatchLength) {
                     matchedModuleKey = moduleKey;
-                    break;
+                    longestMatchLength = route.length;
                 }
             }
 

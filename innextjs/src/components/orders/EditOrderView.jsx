@@ -7,6 +7,7 @@ import clsx from 'clsx';
 import { toast } from 'sonner';
 import { getOrderByIdApi, updateOrderApi } from '@/lib/fetcher';
 import { useKeyboardShortcuts } from '@/common/KeyboardShortcut';
+import { createBlankSpecs, fetchAndApplyLastSpecs, switchCustomerAndRefreshSpecs } from './orderSpecsHelper';
 
 import SetQuantityModal from './modals/SetQuantityModal';
 import CustomerStep from './create/CustomerStep';
@@ -14,7 +15,6 @@ import ModelsStep from './create/ModelsStep';
 import SpecsStep from './create/SpecsStep';
 import ReviewStep from './create/ReviewStep';
 import { usePermission } from '@/hooks/usePermission';
-import { CUSTOMISATION_SPECS } from '@/common/dummy';
 
 const WIZARD_STEPS = [
   { id: 'customer', title: 'Customer', desc: 'Who is this order for?' },
@@ -107,17 +107,33 @@ export default function EditOrderView() {
   });
 
   // Actions
+  const handleSelectCustomer = (newCustomer) => {
+    switchCustomerAndRefreshSpecs({
+      prevCustomerId: customer?.id,
+      newCustomer,
+      lines,
+      setCustomer,
+      setLines,
+      excludeOrderId: id,
+    });
+  };
+
   const handleModalAdd = (model, qty) => {
     const idx = lines.findIndex(l => l.model.id === model.id);
     if (idx >= 0) {
       const newLines = [...lines];
       newLines[idx].quantity += qty;
       setLines(newLines);
-    } else {
-      const initialSpecs = {};
-      (CUSTOMISATION_SPECS || []).forEach(s => { initialSpecs[s.key] = s.options?.[0] || ''; });
-      setLines([...lines, { model, quantity: qty, specs: initialSpecs }]);
+      return;
     }
+
+    setLines(prev => [...prev, { model, quantity: qty, specs: createBlankSpecs() }]);
+    fetchAndApplyLastSpecs({
+      customerId: customer?.id,
+      model,
+      excludeOrderId: id,
+      setLines,
+    });
   };
 
   const handleUpdateLineQty = (index, delta) => {
@@ -300,7 +316,7 @@ export default function EditOrderView() {
               {stepIndex === 0 && (
                 <CustomerStep
                   customer={customer}
-                  setCustomer={setCustomer}
+                  setCustomer={handleSelectCustomer}
                   dueDate={dueDate}
                   setDueDate={setDueDate}
                   priority={priority}
