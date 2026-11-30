@@ -6,9 +6,11 @@ import Input from '@/common/input/Input';
 import AsyncSelectInput from '@/common/input/AsyncSelectInput';
 import { toast } from 'sonner';
 import { createProductApi, getCategoriesApi, getUnitsApi } from '@/lib/fetcher';
+import { getSafeBomReturnPath } from '../bom/bomDraft';
 
 export default function AddProduct() {
   const router = useRouter();
+  const returnTo = router.isReady ? getSafeBomReturnPath(router.query.returnTo) : null;
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [category, setCategory] = useState(null);
@@ -47,7 +49,7 @@ export default function AddProduct() {
   const titleId = useId();
 
   const handleClose = () => {
-    router.push('/inventory/product');
+    router.push(returnTo || '/inventory/product');
   };
 
   const submit = async (e) => {
@@ -84,7 +86,7 @@ export default function AddProduct() {
       const response = await createProductApi(formData);
       if (response.data && response.data.success) {
         toast.success('Product added successfully!');
-        router.push('/inventory/product');
+        router.push(returnTo || '/inventory/product');
       } else {
         const errorMsg = response.error?.message || response.data?.message || 'Failed to add product';
         setError(errorMsg);
@@ -110,7 +112,9 @@ export default function AddProduct() {
             <h2 id={titleId} className="text-base sm:text-xl font-bold text-grey-text-strong whitespace-nowrap">
               New Product
             </h2>
-            <p className="text-xs text-grey-muted mt-0.5 hidden sm:block">Add a new product to your inventory catalog</p>
+            <p className="text-xs text-grey-muted mt-0.5 hidden sm:block">
+              {returnTo ? 'Create this product and return to your BOM draft' : 'Add a new product to your inventory catalog'}
+            </p>
           </div>
         </div>
         <div className="flex items-center gap-2 sm:gap-3">
