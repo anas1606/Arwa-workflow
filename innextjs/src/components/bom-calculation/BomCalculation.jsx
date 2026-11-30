@@ -19,6 +19,7 @@ export default function BomCalculation() {
     const [selectedProduct, setSelectedProduct] = useState(null);
     const [quantity, setQuantity] = useState('1');
     const [defaultProducts, setDefaultProducts] = useState([]);
+    const [isLoadingProducts, setIsLoadingProducts] = useState(true);
 
     // Data states
     const [requirementsTree, setRequirementsTree] = useState([]);
@@ -36,24 +37,32 @@ export default function BomCalculation() {
     const router = useRouter();
 
     useEffect(() => {
+        let active = true;
         const fetchDefaultProducts = async () => {
             try {
                 const res = await getProductsApi(1, 20, '', 'ACTIVE', 'ALL', 'ALL', 'ALL', true);
-                if (res.data?.success) {
+                if (active && res.data?.success) {
                     setDefaultProducts(res.data.data.data.map(p => ({ label: p.name + (p.code ? ` (${p.code})` : '') + (p.unit ? ` · ${p.unit.shortName || p.unit.name}` : ''), value: p.id })));
                 }
             } catch (e) {
                 console.error(e);
+            } finally {
+                if (active) setIsLoadingProducts(false);
             }
         };
         fetchDefaultProducts();
+        return () => {
+            active = false;
+        };
     }, []);
 
     const loadProducts = async (input) => {
-        if (!input) return defaultProducts;
+        if (!input && defaultProducts.length > 0) return defaultProducts;
         const res = await getProductsApi(1, 20, input, 'ACTIVE', 'ALL', 'ALL', 'ALL', true);
         if (res.data?.success) {
-            return res.data.data.data.map(p => ({ label: p.name + (p.code ? ` (${p.code})` : '') + (p.unit ? ` · ${p.unit.shortName || p.unit.name}` : ''), value: p.id }));
+            const mapped = res.data.data.data.map(p => ({ label: p.name + (p.code ? ` (${p.code})` : '') + (p.unit ? ` · ${p.unit.shortName || p.unit.name}` : ''), value: p.id }));
+            if (!input) setDefaultProducts(mapped);
+            return mapped;
         }
         return [];
     };
@@ -428,7 +437,8 @@ export default function BomCalculation() {
                                     setHasChecked(false);
                                 }}
                                 placeholder="Select target product to manufacture..."
-                                defaultOptions={defaultProducts.length > 0 ? defaultProducts : true}
+                                defaultOptions={defaultProducts}
+                                isLoading={isLoadingProducts}
                                 loadOptions={loadProducts}
                                 hidePlaceholder={true}
                             />
@@ -492,7 +502,7 @@ export default function BomCalculation() {
                                     <PackageOpen size={32} />
                                 </div>
                                 <h3 className="text-base font-bold text-slate-800 mb-1">Check Requirements</h3>
-                                <p className="text-sm text-slate-500 max-w-sm">Select a product and click 'Calculate BOM' to load requirements.</p>
+                                <p className="text-sm text-slate-500 max-w-sm">Select a product and click &apos;Calculate BOM&apos; to load requirements.</p>
                             </div>
                         ) : (
                             <div className="flex flex-col items-center justify-center text-center">
