@@ -1,15 +1,29 @@
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useCallback } from 'react';
 import { useRouter } from 'next/router';
-import { Layers, Plus, Trash2 } from 'lucide-react';
+import { Layers, Plus } from 'lucide-react';
 import Button from '@/common/buttons/Button';
 import Input from '@/common/input/Input';
 import AsyncSelectInput from '@/common/input/AsyncSelectInput';
+import { usePermission } from '@/hooks/usePermission';
 import { toast } from 'sonner';
 import { getBomByIdApi, updateBomApi, getProductsApi } from '@/lib/fetcher';
+import {
+  buildProductCreateHref,
+  clearBomDraft,
+  createDefaultBomItems,
+  formatProductOption,
+  getBomDraftKey,
+  readBomDraft,
+  saveBomDraft,
+} from './bomDraft';
 
 export default function EditBom() {
   const router = useRouter();
   const { id } = router.query;
+  const bomId = Array.isArray(id) ? id[0] : id;
+  const { canCreate: canCreateProduct } = usePermission('products');
+  const draftKey = getBomDraftKey('edit', bomId);
+
   const [name, setName] = useState('');
   const [mainProduct, setMainProduct] = useState(null);
   const [note, setNote] = useState('');
@@ -23,32 +37,29 @@ export default function EditBom() {
 
   const titleId = useId();
 
-  useEffect(() => {
-    if (id) {
-      fetchBomDetails();
-    }
-  }, [id]);
-
-  const fetchBomDetails = async () => {
+  const fetchBomDetails = useCallback(async (targetId, isActive = () => true) => {
     setIsLoading(true);
     try {
-      const response = await getBomByIdApi(id);
+      const response = await getBomByIdApi(targetId);
+      if (!isActive()) return;
       if (response.data?.success) {
         const bomData = response.data.data;
         setName(bomData.name);
         setNote(bomData.note || '');
         if (bomData.product) {
-          setMainProduct({ label: bomData.product.name + (bomData.product.code ? ` (${bomData.product.code})` : '') + (bomData.product.unit ? ` - ${bomData.product.unit.shortName || bomData.product.unit.name}` : ''), value: bomData.product.id });
+          setMainProduct(formatProductOption(bomData.product));
+        } else {
+          setMainProduct(null);
         }
 
         if (bomData.items && bomData.items.length > 0) {
           setItems(bomData.items.map(item => ({
-            product: { label: item.product.name + (item.product.code ? ` (${item.product.code})` : '') + (item.product.unit ? ` - ${item.product.unit.shortName || item.product.unit.name}` : ''), value: item.product.id },
+            product: formatProductOption(item.product),
             quantity: item.quantity.toString(),
             isIdentifier: item.isIdentifier || false
           })));
         } else {
-          setItems([{ product: null, quantity: '1', isIdentifier: true }, { product: null, quantity: '1', isIdentifier: false }]);
+          setItems(createDefaultBomItems());
         }
       } else {
         toast.error('Failed to fetch BOM details');
@@ -56,32 +67,68 @@ export default function EditBom() {
       }
     } catch (err) {
       console.error(err);
+      if (!isActive()) return;
       toast.error('An error occurred while fetching BOM details');
       router.push('/bom');
     } finally {
-      setIsLoading(false);
+      if (isActive()) setIsLoading(false);
     }
-  };
+  }, [router]);
+
+  useEffect(() => {
+    if (!router.isReady || !bomId) return;
+    let active = true;
+    const isActive = () => active;
+
+    Promise.resolve().then(() => {
+      if (!active) return;
+      const savedDraft = readBomDraft(getBomDraftKey('edit', bomId));
+      if (savedDraft) {
+        setName(savedDraft.name);
+        setMainProduct(savedDraft.mainProduct);
+        setNote(savedDraft.note);
+        setItems(savedDraft.items.length > 0 ? savedDraft.items : createDefaultBomItems());
+        setIsLoading(false);
+      } else {
+        fetchBomDetails(bomId, isActive);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [router.isReady, bomId, fetchBomDetails]);
 
   const handleClose = () => {
+    clearBomDraft(draftKey);
     router.push('/bom');
   };
 
+  const handleCreateProduct = () => {
+    if (!bomId) return;
+    saveBomDraft(draftKey, { name, mainProduct, note, items });
+    router.push(buildProductCreateHref(`/bom/edit/${bomId}`));
+  };
+
   useEffect(() => {
+    let active = true;
     const fetchDefaultProducts = async () => {
       const res = await getProductsApi(1, 10, '', 'ACTIVE', 'ALL', 'ALL', 'ALL', true);
-      if (res.data?.success) {
-        setDefaultProducts(res.data.data.data.map(p => ({ label: p.name + (p.code ? ` (${p.code})` : '') + (p.unit ? ` - ${p.unit.shortName || p.unit.name}` : ''), value: p.id })));
+      if (active && res.data?.success) {
+        setDefaultProducts(res.data.data.data.map(formatProductOption));
       }
     };
     fetchDefaultProducts();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const loadMainProducts = async (input) => {
     if (!input) return defaultProducts;
     const res = await getProductsApi(1, 20, input, 'ACTIVE', 'ALL', 'ALL', 'ALL', true);
     if (res.data?.success) {
-      return res.data.data.data.map(p => ({ label: p.name + (p.code ? ` (${p.code})` : '') + (p.unit ? ` - ${p.unit.shortName || p.unit.name}` : ''), value: p.id }));
+      return res.data.data.data.map(formatProductOption);
     }
     return [];
   };
@@ -97,7 +144,7 @@ export default function EditBom() {
     if (res.data?.success) {
       return res.data.data.data
         .filter(p => !selectedIds.includes(p.id))
-        .map(p => ({ label: p.name + (p.code ? ` (${p.code})` : '') + (p.unit ? ` - ${p.unit.shortName || p.unit.name}` : ''), value: p.id }));
+        .map(formatProductOption);
     }
     return [];
   };
@@ -135,8 +182,9 @@ export default function EditBom() {
         }))
       };
 
-      const response = await updateBomApi(id, payload);
+      const response = await updateBomApi(bomId, payload);
       if (response.data && response.data.success) {
+        clearBomDraft(draftKey);
         toast.success('BOM updated successfully!');
         router.push('/bom');
       } else {
@@ -288,11 +336,22 @@ export default function EditBom() {
 
             {/* Components */}
             <div className="bg-white rounded-xl border border-grey-surface shadow-sm overflow-hidden flex flex-col">
-              <div className="px-6 py-4 bg-white flex items-center justify-between border-b border-grey-surface/60">
+              <div className="px-6 py-4 bg-white flex flex-wrap items-center justify-between gap-3 border-b border-grey-surface/60">
                 <div>
                   <h3 className="text-base font-bold text-grey-text-strong">Bill of Materials</h3>
                   <p className="text-xs text-grey-muted mt-0.5">Define the materials and quantities required</p>
                 </div>
+                {canCreateProduct && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={Plus}
+                    text="Create Product"
+                    onClick={handleCreateProduct}
+                    disabled={isSubmitting}
+                    className="shrink-0"
+                  />
+                )}
               </div>
               
               <div className="p-6 bg-white">
@@ -307,9 +366,11 @@ export default function EditBom() {
                         <AsyncSelectInput
                           value={item.product}
                           onChange={(opt) => {
-                            const newItems = [...items];
-                            newItems[index].product = opt || null;
-                            setItems(newItems);
+                            setItems((prev) =>
+                              prev.map((itm, idx) =>
+                                idx === index ? { ...itm, product: opt || null } : itm
+                              )
+                            );
                           }}
                           placeholder="Select material..."
                           defaultOptions={defaultProducts.filter(p => !items.filter(i => i.product && i.product.value !== item.product?.value).map(i => i.product.value).includes(p.value))}
@@ -325,11 +386,13 @@ export default function EditBom() {
                           placeholder="Qty" 
                           value={item.quantity} 
                           onChange={(e) => {
-                            const newItems = [...items];
                             let val = e.target.value;
                             if (val !== '' && parseFloat(val) <= 0) val = '1';
-                            newItems[index].quantity = val;
-                            setItems(newItems);
+                            setItems((prev) =>
+                              prev.map((itm, idx) =>
+                                idx === index ? { ...itm, quantity: val } : itm
+                              )
+                            );
                           }} 
                           hidePlaceholder 
                           min="1" 
@@ -345,13 +408,14 @@ export default function EditBom() {
                             checked={item.isIdentifier || false}
                             onChange={(e) => {
                               const checked = e.target.checked;
-                              const newItems = items.map((itm, idx) => {
-                                if (idx === index) {
-                                  return { ...itm, isIdentifier: checked };
-                                }
-                                return checked ? { ...itm, isIdentifier: false } : itm;
-                              });
-                              setItems(newItems);
+                              setItems((prev) =>
+                                prev.map((itm, idx) => {
+                                  if (idx === index) {
+                                    return { ...itm, isIdentifier: checked };
+                                  }
+                                  return checked ? { ...itm, isIdentifier: false } : itm;
+                                })
+                              );
                             }}
                             className="h-4 w-4 rounded border-grey-border text-primary focus:ring-primary/20"
                           />
@@ -364,11 +428,7 @@ export default function EditBom() {
                         <button
                           type="button"
                           onClick={() => {
-                            if (items.length > 1) {
-                              const newItems = [...items];
-                              newItems.splice(index, 1);
-                              setItems(newItems);
-                            }
+                            setItems((prev) => (prev.length > 1 ? prev.filter((_, idx) => idx !== index) : prev));
                           }}
                           className={`flex items-center justify-center w-11 h-11 rounded-md transition-all ${items.length > 1 ? 'bg-[#DC2626] text-white hover:bg-[#B91C1C] shadow-sm' : 'bg-grey-border/50 text-grey-icon cursor-not-allowed'}`}
                           disabled={items.length <= 1}
@@ -381,7 +441,7 @@ export default function EditBom() {
                         {index === items.length - 1 ? (
                           <button
                             type="button"
-                            onClick={() => setItems([...items, { product: null, quantity: '1', isIdentifier: items.length === 0 }])}
+                            onClick={() => setItems((prev) => [...prev, { product: null, quantity: '1', isIdentifier: prev.length === 0 }])}
                             className="flex items-center justify-center w-11 h-11 rounded-md bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-all shadow-sm"
                           >
                             <Plus className="w-5 h-5" />

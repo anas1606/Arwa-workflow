@@ -1,19 +1,32 @@
-import React, { useState, useId } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { useRouter } from 'next/router';
-import { Layers, Plus, Trash2 } from 'lucide-react';
+import { Layers, Plus } from 'lucide-react';
 import Button from '@/common/buttons/Button';
 import Input from '@/common/input/Input';
 import AsyncSelectInput from '@/common/input/AsyncSelectInput';
+import { usePermission } from '@/hooks/usePermission';
 import { toast } from 'sonner';
 import { createBomApi, getProductsApi } from '@/lib/fetcher';
+import {
+  buildProductCreateHref,
+  clearBomDraft,
+  createDefaultBomItems,
+  formatProductOption,
+  getBomDraftKey,
+  readBomDraft,
+  saveBomDraft,
+} from './bomDraft';
 
 export default function AddBom() {
   const router = useRouter();
+  const { canCreate: canCreateProduct } = usePermission('products');
+  const draftKey = getBomDraftKey('create');
+
   const [name, setName] = useState('');
   const [mainProduct, setMainProduct] = useState(null);
   const [note, setNote] = useState('');
 
-  const [items, setItems] = useState([{ product: null, quantity: '1', isIdentifier: true }, { product: null, quantity: '1', isIdentifier: false }]);
+  const [items, setItems] = useState(createDefaultBomItems);
   const [defaultProducts, setDefaultProducts] = useState([]);
 
 
@@ -21,25 +34,54 @@ export default function AddBom() {
 
   const titleId = useId();
 
+  useEffect(() => {
+    if (!router.isReady) return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      const savedDraft = readBomDraft(draftKey);
+      if (!savedDraft) return;
+      setName(savedDraft.name);
+      setMainProduct(savedDraft.mainProduct);
+      setNote(savedDraft.note);
+      if (savedDraft.items.length > 0) {
+        setItems(savedDraft.items);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [router.isReady, draftKey]);
+
   const handleClose = () => {
+    clearBomDraft(draftKey);
     router.push('/bom');
   };
 
-  React.useEffect(() => {
+  const handleCreateProduct = () => {
+    saveBomDraft(draftKey, { name, mainProduct, note, items });
+    router.push(buildProductCreateHref('/bom/create'));
+  };
+
+  useEffect(() => {
+    let active = true;
     const fetchDefaultProducts = async () => {
       const res = await getProductsApi(1, 10, '', 'ACTIVE', 'ALL', 'ALL', 'ALL', true);
-      if (res.data?.success) {
-        setDefaultProducts(res.data.data.data.map(p => ({ label: p.name + (p.code ? ` (${p.code})` : '') + (p.unit ? ` - ${p.unit.shortName || p.unit.name}` : ''), value: p.id })));
+      if (active && res.data?.success) {
+        setDefaultProducts(res.data.data.data.map(formatProductOption));
       }
     };
     fetchDefaultProducts();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const loadMainProducts = async (input) => {
     if (!input) return defaultProducts;
     const res = await getProductsApi(1, 20, input, 'ACTIVE', 'ALL', 'ALL', 'ALL', true);
     if (res.data?.success) {
-      return res.data.data.data.map(p => ({ label: p.name + (p.code ? ` (${p.code})` : '') + (p.unit ? ` - Unit: ${p.unit.shortName || p.unit.name}` : ''), value: p.id }));
+      return res.data.data.data.map(formatProductOption);
     }
     return [];
   };
@@ -55,7 +97,7 @@ export default function AddBom() {
     if (res.data?.success) {
       return res.data.data.data
         .filter(p => !selectedIds.includes(p.id))
-        .map(p => ({ label: p.name + (p.code ? ` (${p.code})` : '') + (p.unit ? ` - Unit: ${p.unit.shortName || p.unit.name}` : ''), value: p.id }));
+        .map(formatProductOption);
     }
     return [];
   };
@@ -95,6 +137,7 @@ export default function AddBom() {
 
       const response = await createBomApi(payload);
       if (response.data && response.data.success) {
+        clearBomDraft(draftKey);
         toast.success('BOM added successfully!');
         router.push('/bom');
       } else {
@@ -164,11 +207,22 @@ export default function AddBom() {
 
             {/* Components */}
             <div className="bg-white rounded-md border border-grey-surface shadow-sm overflow-hidden flex flex-col">
-              <div className="px-6 py-4 bg-white flex items-center justify-between border-b border-grey-border">
+              <div className="px-6 py-4 bg-white flex flex-wrap items-center justify-between gap-3 border-b border-grey-border">
                 <div>
                   <h3 className="text-base font-bold text-grey-text-strong">Bill of Materials</h3>
                   <p className="text-xs text-grey-muted mt-0.5">Define the materials and quantities required</p>
                 </div>
+                {canCreateProduct && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={Plus}
+                    text="Create Product"
+                    onClick={handleCreateProduct}
+                    disabled={isSubmitting}
+                    className="shrink-0"
+                  />
+                )}
               </div>
               
               <div className="p-6 bg-white">
@@ -183,9 +237,11 @@ export default function AddBom() {
                         <AsyncSelectInput
                           value={item.product}
                           onChange={(opt) => {
-                            const newItems = [...items];
-                            newItems[index].product = opt || null;
-                            setItems(newItems);
+                            setItems((prev) =>
+                              prev.map((itm, idx) =>
+                                idx === index ? { ...itm, product: opt || null } : itm
+                              )
+                            );
                           }}
                           placeholder="Select material..."
                           defaultOptions={defaultProducts.filter(p => !items.filter(i => i.product && i.product.value !== item.product?.value).map(i => i.product.value).includes(p.value))}
@@ -201,11 +257,13 @@ export default function AddBom() {
                           placeholder="Qty" 
                           value={item.quantity} 
                           onChange={(e) => {
-                            const newItems = [...items];
                             let val = e.target.value;
                             if (val !== '' && parseFloat(val) <= 0) val = '1';
-                            newItems[index].quantity = val;
-                            setItems(newItems);
+                            setItems((prev) =>
+                              prev.map((itm, idx) =>
+                                idx === index ? { ...itm, quantity: val } : itm
+                              )
+                            );
                           }} 
                           hidePlaceholder 
                           min="1" 
@@ -221,13 +279,14 @@ export default function AddBom() {
                             checked={item.isIdentifier || false}
                             onChange={(e) => {
                               const checked = e.target.checked;
-                              const newItems = items.map((itm, idx) => {
-                                if (idx === index) {
-                                  return { ...itm, isIdentifier: checked };
-                                }
-                                return checked ? { ...itm, isIdentifier: false } : itm;
-                              });
-                              setItems(newItems);
+                              setItems((prev) =>
+                                prev.map((itm, idx) => {
+                                  if (idx === index) {
+                                    return { ...itm, isIdentifier: checked };
+                                  }
+                                  return checked ? { ...itm, isIdentifier: false } : itm;
+                                })
+                              );
                             }}
                             className="h-4 w-4 rounded border-grey-border text-primary focus:ring-primary/20"
                           />
@@ -240,11 +299,7 @@ export default function AddBom() {
                         <button
                           type="button"
                           onClick={() => {
-                            if (items.length > 1) {
-                              const newItems = [...items];
-                              newItems.splice(index, 1);
-                              setItems(newItems);
-                            }
+                            setItems((prev) => (prev.length > 1 ? prev.filter((_, idx) => idx !== index) : prev));
                           }}
                           className={`flex items-center justify-center w-11 h-11 rounded-md transition-all ${items.length > 1 ? 'bg-[#DC2626] text-white hover:bg-[#B91C1C] shadow-sm' : 'bg-grey-border/50 text-grey-icon cursor-not-allowed'}`}
                           disabled={items.length <= 1}
@@ -257,7 +312,7 @@ export default function AddBom() {
                         {index === items.length - 1 ? (
                           <button
                             type="button"
-                            onClick={() => setItems([...items, { product: null, quantity: '1', isIdentifier: items.length === 0 }])}
+                            onClick={() => setItems((prev) => [...prev, { product: null, quantity: '1', isIdentifier: prev.length === 0 }])}
                             className="flex items-center justify-center w-11 h-11 rounded-md bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-all shadow-sm"
                           >
                             <Plus className="w-5 h-5" />

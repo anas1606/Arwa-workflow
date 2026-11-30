@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Head from 'next/head';
 import { Package, Search, Plus, Pencil, Trash2, Layers, Eye } from 'lucide-react';
 import CommonTable from '@/common/table/CommonTable';
@@ -11,6 +11,7 @@ import { KeyboardShortcutBar, useKeyboardShortcuts } from '@/common/KeyboardShor
 import { useRouter } from 'next/router';
 import DeleteModal from '@/common/modal/DeleteModal';
 import BomDetailModal from './modal/BomDetailModal';
+import { clearBomDraft, getBomDraftKey } from './bomDraft';
 
 export default function Bom() {
   const router = useRouter();
@@ -21,13 +22,7 @@ export default function Bom() {
   const [query, setQuery] = useState('');
   
   const searchInputRef = useRef(null);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setQuery(inputValue);
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [inputValue]);
+  const prevQueryRef = useRef('');
 
   const [selectedRowIndex, setSelectedRowIndex] = useState(0);
 
@@ -35,6 +30,17 @@ export default function Bom() {
   const [pageSize, setPageSize] = useState(10);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (prevQueryRef.current !== inputValue) {
+        prevQueryRef.current = inputValue;
+        setQuery(inputValue);
+        setPageNo(1);
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [inputValue]);
   
   const [dropdownState, setDropdownState] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -45,6 +51,17 @@ export default function Bom() {
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [bomToView, setBomToView] = useState(null);
 
+  const openCreateBom = useCallback(() => {
+    clearBomDraft(getBomDraftKey('create'));
+    router.push('/bom/create');
+  }, [router]);
+
+  const openEditBom = useCallback((bomId) => {
+    if (!bomId) return;
+    clearBomDraft(getBomDraftKey('edit', bomId));
+    router.push(`/bom/edit/${bomId}`);
+  }, [router]);
+
   useEffect(() => {
     const closeDropdown = () => setDropdownState(null);
     if (dropdownState) {
@@ -53,23 +70,7 @@ export default function Bom() {
     return () => window.removeEventListener('click', closeDropdown);
   }, [dropdownState]);
 
-  useKeyboardShortcuts({
-      onAdd: canCreate ? () => router.push('/bom/create') : undefined,
-      onView: canRead ? (item) => { setBomToView(item); setDetailModalOpen(true); } : undefined,
-      onEdit: canUpdate ? (item) => router.push(`/bom/edit/${item.id}`) : undefined,
-      onDelete: canDelete ? (item) => { setBomToDelete(item); setDeleteModalOpen(true); } : undefined,
-      onRefresh: () => { fetchBoms(); },
-      searchId: "bom-search-input",
-      setPageNo,
-      pageNo,
-      totalPages,
-      items: bomsData,
-      selectedRowIndex,
-      setSelectedRowIndex,
-      isModalOpen: deleteModalOpen || detailModalOpen,
-  });
-
-  const fetchBoms = async () => {
+  const fetchBoms = useCallback(async () => {
     setIsLoading(true);
     try {
       const response = await getBomsApi(pageNo, pageSize, query);
@@ -88,15 +89,33 @@ export default function Bom() {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchBoms();
   }, [pageNo, pageSize, query]);
 
+  useKeyboardShortcuts({
+      onAdd: canCreate ? openCreateBom : undefined,
+      onView: canRead ? (item) => { setBomToView(item); setDetailModalOpen(true); } : undefined,
+      onEdit: canUpdate ? (item) => openEditBom(item.id) : undefined,
+      onDelete: canDelete ? (item) => { setBomToDelete(item); setDeleteModalOpen(true); } : undefined,
+      onRefresh: fetchBoms,
+      searchId: "bom-search-input",
+      setPageNo,
+      pageNo,
+      totalPages,
+      items: bomsData,
+      selectedRowIndex,
+      setSelectedRowIndex,
+      isModalOpen: deleteModalOpen || detailModalOpen,
+  });
+
   useEffect(() => {
-    setPageNo(1);
-  }, [query]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchBoms();
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchBoms]);
 
   const columns = [
     {
@@ -213,7 +232,7 @@ export default function Bom() {
             <Button
               variant="primary"
               className="w-full sm:w-auto shrink-0"
-              onClick={() => router.push('/bom/create')}
+              onClick={openCreateBom}
               icon={Plus}
               text="Add BOM"
             />
@@ -236,11 +255,11 @@ export default function Bom() {
           </div>
           <div className="hidden lg:block">
             <KeyboardShortcutBar
-              onAdd={canCreate ? () => router.push('/bom/create') : undefined}
+              onAdd={canCreate ? openCreateBom : undefined}
               onView={canRead ? (item) => { setBomToView(item); setDetailModalOpen(true); } : undefined}
-              onEdit={canUpdate ? (item) => router.push(`/bom/edit/${item.id}`) : undefined}
+              onEdit={canUpdate ? (item) => openEditBom(item.id) : undefined}
               onDelete={canDelete ? (item) => { setBomToDelete(item); setDeleteModalOpen(true); } : undefined}
-              onRefresh={() => { fetchBoms(); }}
+              onRefresh={fetchBoms}
               searchId="bom-search-input"
               pageNo={pageNo}
               totalPages={totalPages}
@@ -294,7 +313,7 @@ export default function Bom() {
             <button
               className="text-left px-4 py-2 text-sm text-grey-text hover:bg-grey-bg hover:text-grey-text-strong transition-colors flex items-center gap-2"
               onClick={() => {
-                router.push(`/bom/edit/${dropdownState.row.id}`);
+                openEditBom(dropdownState.row.id);
                 setDropdownState(null);
               }}
             >
