@@ -6,11 +6,12 @@ import Input from '@/common/input/Input';
 import AsyncSelectInput from '@/common/input/AsyncSelectInput';
 import { usePermission } from '@/hooks/usePermission';
 import { toast } from 'sonner';
-import { getBomByIdApi, updateBomApi, getProductsApi } from '@/lib/fetcher';
+import { getBomByIdApi, updateBomApi } from '@/lib/fetcher';
 import {
   buildProductCreateHref,
   clearBomDraft,
   createDefaultBomItems,
+  fetchBomProductOptions,
   formatProductOption,
   getBomDraftKey,
   readBomDraft,
@@ -30,6 +31,7 @@ export default function EditBom() {
 
   const [items, setItems] = useState([]);
   const [defaultProducts, setDefaultProducts] = useState([]);
+  const [isLoadingProducts, setIsLoadingProducts] = useState(true);
 
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -112,41 +114,41 @@ export default function EditBom() {
 
   useEffect(() => {
     let active = true;
-    const fetchDefaultProducts = async () => {
-      const res = await getProductsApi(1, 10, '', 'ACTIVE', 'ALL', 'ALL', 'ALL', true);
-      if (active && res.data?.success) {
-        setDefaultProducts(res.data.data.data.map(formatProductOption));
-      }
-    };
-    fetchDefaultProducts();
+    fetchBomProductOptions(10, '')
+      .then((options) => {
+        if (active && options) {
+          setDefaultProducts(options);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoadingProducts(false);
+      });
     return () => {
       active = false;
     };
   }, []);
 
   const loadMainProducts = async (input) => {
-    if (!input) return defaultProducts;
-    const res = await getProductsApi(1, 20, input, 'ACTIVE', 'ALL', 'ALL', 'ALL', true);
-    if (res.data?.success) {
-      return res.data.data.data.map(formatProductOption);
-    }
-    return [];
+    if (!input && defaultProducts.length > 0) return defaultProducts;
+    const options = await fetchBomProductOptions(input ? 20 : 10, input);
+    if (!options) return [];
+    if (!input) setDefaultProducts(options);
+    return options;
   };
 
   const loadComponentProducts = async (input, currentItemId) => {
-    const selectedIds = items.filter(i => i.product && i.product.value !== currentItemId).map(i => i.product.value);
+    const selectedIds = new Set(
+      items.filter(i => i.product && i.product.value !== currentItemId).map(i => i.product.value)
+    );
 
-    if (!input) {
-      return defaultProducts.filter(p => !selectedIds.includes(p.value));
+    if (!input && defaultProducts.length > 0) {
+      return defaultProducts.filter(p => !selectedIds.has(p.value));
     }
 
-    const res = await getProductsApi(1, 20, input, 'ACTIVE', 'ALL', 'ALL', 'ALL', true);
-    if (res.data?.success) {
-      return res.data.data.data
-        .filter(p => !selectedIds.includes(p.id))
-        .map(formatProductOption);
-    }
-    return [];
+    const options = await fetchBomProductOptions(input ? 20 : 10, input);
+    if (!options) return [];
+    return options.filter(p => !selectedIds.has(p.value));
   };
 
   const submit = async (e) => {
@@ -328,7 +330,8 @@ export default function EditBom() {
                   value={mainProduct}
                   onChange={(opt) => setMainProduct(opt || null)}
                   placeholder="Select product"
-                  defaultOptions={defaultProducts.length > 0 ? defaultProducts : true}
+                  defaultOptions={defaultProducts}
+                  isLoading={isLoadingProducts}
                   loadOptions={loadMainProducts}
                 />
               </div>
@@ -374,6 +377,7 @@ export default function EditBom() {
                           }}
                           placeholder="Select material..."
                           defaultOptions={defaultProducts.filter(p => !items.filter(i => i.product && i.product.value !== item.product?.value).map(i => i.product.value).includes(p.value))}
+                          isLoading={isLoadingProducts}
                           loadOptions={(input) => loadComponentProducts(input, item.product?.value)}
                           hidePlaceholder={true}
                         />

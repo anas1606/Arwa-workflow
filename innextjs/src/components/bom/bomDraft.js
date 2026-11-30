@@ -1,3 +1,5 @@
+import { getProductsApi } from '@/lib/fetcher';
+
 const BOM_DRAFT_PREFIX = 'arwa:bom-draft:';
 
 export const createDefaultBomItems = () => [
@@ -14,6 +16,12 @@ export const formatProductOption = (product) => {
     label: `${product.name}${codePart}${unitPart}`,
     value: product.id,
   };
+};
+
+export const fetchBomProductOptions = async (limit = 10, search = '') => {
+  const res = await getProductsApi(1, limit, search, 'ACTIVE', 'ALL', 'ALL', 'ALL', true);
+  if (!res.data?.success) return null;
+  return (res.data.data?.data || []).map(formatProductOption);
 };
 
 export const getBomDraftKey = (mode, bomId = null) => {
