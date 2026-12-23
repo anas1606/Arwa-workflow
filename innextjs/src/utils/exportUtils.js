@@ -42,7 +42,7 @@ const downloadBlob = (blob, fileName) => {
 /**
  * columns = [{ header: 'Col', key: 'key' | (row) => string, isImage: boolean, width: number, align: 'left'|'center', style: (val) => ({ fontColor: 'FF0000', bold: true, pdfColor: [255,0,0] }) }]
  */
-export const exportToExcel = async ({ fileNamePrefix = 'export', sheetName = 'Data', columns, data }) => {
+export const exportToExcel = async ({ fileNamePrefix = 'export', sheetName = 'Data', title = '', meta = [], columns, data }) => {
     const ExcelJS = (await import('exceljs')).default;
     
     // load images for image columns
@@ -59,6 +59,38 @@ export const exportToExcel = async ({ fileNamePrefix = 'export', sheetName = 'Da
 
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet(sheetName);
+
+    if (title || (Array.isArray(meta) && meta.length > 0)) {
+        const colCount = Math.max(columns.length, 2);
+        if (title) {
+            const titleRow = sheet.addRow([title]);
+            titleRow.height = 24;
+            if (colCount > 1) {
+                sheet.mergeCells(titleRow.number, 1, titleRow.number, colCount);
+            }
+            const titleCell = titleRow.getCell(1);
+            titleCell.font = { bold: true, size: 13, color: { argb: 'FF0F172A' } };
+            titleCell.alignment = { horizontal: 'left', vertical: 'middle' };
+        }
+        if (Array.isArray(meta)) {
+            meta.forEach(({ label, value }) => {
+                const metaRow = sheet.addRow([`${label}: ${value ?? '-'}`]);
+                metaRow.height = 19;
+                if (colCount > 1) {
+                    sheet.mergeCells(metaRow.number, 1, metaRow.number, colCount);
+                }
+                const metaCell = metaRow.getCell(1);
+                metaCell.value = {
+                    richText: [
+                        { text: `${label}: `, font: { bold: false, color: { argb: 'FF475569' } } },
+                        { text: String(value ?? '-'), font: { bold: true, color: { argb: 'FF0F172A' } } },
+                    ],
+                };
+                metaCell.alignment = { horizontal: 'left', vertical: 'middle' };
+            });
+        }
+        sheet.addRow([]);
+    }
 
     const headers = columns.map(c => c.header);
     const headerRow = sheet.addRow(headers);
@@ -101,7 +133,7 @@ export const exportToExcel = async ({ fileNamePrefix = 'export', sheetName = 'Da
             if (base64) {
                 const imageId = workbook.addImage({ base64, extension: 'png' });
                 sheet.addImage(imageId, {
-                    tl: { col: imgCol.index + 0.15, row: r + 1 + 0.1 },
+                    tl: { col: imgCol.index + 0.15, row: added.number - 1 + 0.1 },
                     ext: { width: 46, height: 46 }
                 });
             }
@@ -117,7 +149,7 @@ export const exportToExcel = async ({ fileNamePrefix = 'export', sheetName = 'Da
     downloadBlob(blob, buildFileName(fileNamePrefix, 'xlsx'));
 };
 
-export const exportToPdf = async ({ fileNamePrefix = 'export', columns, data }) => {
+export const exportToPdf = async ({ fileNamePrefix = 'export', title = '', meta = [], columns, data }) => {
     const { jsPDF } = await import('jspdf');
     const autoTable = (await import('jspdf-autotable')).default;
 
@@ -132,6 +164,38 @@ export const exportToPdf = async ({ fileNamePrefix = 'export', columns, data }) 
     }
 
     const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+    let startY = 30;
+    const hasHeader = Boolean(title) || (Array.isArray(meta) && meta.length > 0);
+    if (hasHeader) {
+        let cursorY = 36;
+        const pageWidth = doc.internal.pageSize.getWidth();
+        if (title) {
+            doc.setFontSize(13);
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(15, 23, 42);
+            doc.text(String(title), 40, cursorY);
+            cursorY += 18;
+        }
+        if (Array.isArray(meta)) {
+            doc.setFontSize(10);
+            meta.forEach(({ label, value }) => {
+                const labelText = `${label}: `;
+                doc.setFont('helvetica', 'normal');
+                doc.setTextColor(71, 85, 105);
+                doc.text(labelText, 40, cursorY);
+                const labelWidth = doc.getTextWidth(labelText);
+                const valueX = 40 + labelWidth;
+                const maxValWidth = Math.max(pageWidth - valueX - 40, 120);
+                const wrapped = doc.splitTextToSize(String(value ?? '-'), maxValWidth);
+                doc.setFont('helvetica', 'bold');
+                doc.setTextColor(15, 23, 42);
+                doc.text(wrapped, valueX, cursorY);
+                cursorY += Math.max(1, wrapped.length) * 14;
+            });
+        }
+        startY = cursorY + 8;
+    }
+
     const headers = columns.map(c => c.header);
     const body = data.map((item, r) => columns.map((c, i) => c.isImage ? (imagesCache[r][i] ? '' : '-') : (typeof c.key === 'function' ? c.key(item) : item[c.key])));
 
@@ -147,7 +211,7 @@ export const exportToPdf = async ({ fileNamePrefix = 'export', columns, data }) 
     });
 
     autoTable(doc, {
-        startY: 30,
+        startY,
         head: [headers],
         body: body,
         styles: { fontSize: 9, cellPadding: 5, valign: 'middle' },
