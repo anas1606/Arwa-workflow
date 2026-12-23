@@ -205,6 +205,7 @@ export const getBomById = async (id) => {
                 },
                 items: {
                     select: {
+                        id: true,
                         quantity: true,
                         isIdentifier: true,
                         product: {
@@ -212,7 +213,17 @@ export const getBomById = async (id) => {
                                 id: true, 
                                 name: true, 
                                 code: true,
-                                unit: { select: { id: true, name: true, shortName: true } }
+                                unit: { select: { id: true, name: true, shortName: true } },
+                                bomsAsMainProduct: {
+                                    where: { is_deleted: false },
+                                    orderBy: { createdAt: 'desc' },
+                                    take: 1,
+                                    select: {
+                                        id: true,
+                                        name: true,
+                                        _count: { select: { items: true } }
+                                    }
+                                }
                             }
                         }
                     }
@@ -224,7 +235,33 @@ export const getBomById = async (id) => {
             return { success: false, message: 'BOM not found' };
         }
 
-        return { success: true, data: bom };
+        const formattedBom = {
+            ...bom,
+            items: bom.items.map((item) => {
+                const subBom = item.product?.bomsAsMainProduct?.[0] || null;
+                const cleanProduct = item.product
+                    ? {
+                        id: item.product.id,
+                        name: item.product.name,
+                        code: item.product.code,
+                        unit: item.product.unit,
+                    }
+                    : null;
+
+                return {
+                    id: item.id,
+                    quantity: item.quantity,
+                    isIdentifier: item.isIdentifier,
+                    product: cleanProduct,
+                    hasSubBom: Boolean(subBom),
+                    subBomId: subBom?.id || null,
+                    subBomName: subBom?.name || null,
+                    subBomItemsCount: subBom?._count?.items || 0,
+                };
+            }),
+        };
+
+        return { success: true, data: formattedBom };
     } catch (error) {
         console.error('Error in getBomById service:', error);
         return { success: false, message: 'An internal server error occurred while fetching the BOM.' };
