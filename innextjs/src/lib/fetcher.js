@@ -144,6 +144,10 @@ export const getProductByIdApi = async (id) => {
   return await fetchData(`product/${id}`);
 };
 
+export const getProductBomUsageApi = async (id) => {
+  return await fetchDataWithParams('product/bom-usage', { id });
+};
+
 export const createProductApi = (payload) => userPostFormData("product", payload);
 
 export const updateProductApi = async (id, payload) => {

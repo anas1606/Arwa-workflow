@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Head from 'next/head';
-import { Package, Search, Plus, ArrowLeft, ArrowRight, Pencil, Trash2 } from 'lucide-react';
+import { Package, Search, Plus, Pencil, Trash2, Layers } from 'lucide-react';
 import CommonTable from '@/common/table/CommonTable';
 import Button from '@/common/buttons/Button';
 import Input from '@/common/input/Input';
@@ -13,6 +13,7 @@ import { KeyboardShortcutBar, useKeyboardShortcuts } from '@/common/KeyboardShor
 
 import { useRouter } from 'next/router';
 import DeleteModal from '@/common/modal/DeleteModal';
+import ProductBomUsageModal from './modal/ProductBomUsageModal';
 
 function productInitials(name) {
   return (name || 'NA')
@@ -40,13 +41,7 @@ export default function Product() {
   const stockRef = useRef(null);
   const unitRef = useRef(null);
   const statusRef = useRef(null);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setQuery(inputValue);
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [inputValue]);
+  const prevQueryRef = useRef('');
 
   const [selectedRowIndex, setSelectedRowIndex] = useState(0);
 
@@ -54,6 +49,17 @@ export default function Product() {
   const [pageSize, setPageSize] = useState(10);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (prevQueryRef.current !== inputValue) {
+        prevQueryRef.current = inputValue;
+        setQuery(inputValue);
+        setPageNo(1);
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [inputValue]);
   
   const [dropdownState, setDropdownState] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -61,6 +67,15 @@ export default function Product() {
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [productToDelete, setProductToDelete] = useState(null);
+
+  const [bomUsageModalOpen, setBomUsageModalOpen] = useState(false);
+  const [productForBomUsage, setProductForBomUsage] = useState(null);
+
+  const openBomUsage = useCallback((product) => {
+    if (!product) return;
+    setProductForBomUsage(product);
+    setBomUsageModalOpen(true);
+  }, []);
 
   useEffect(() => {
     const closeDropdown = () => setDropdownState(null);
@@ -70,22 +85,7 @@ export default function Product() {
     return () => window.removeEventListener('click', closeDropdown);
   }, [dropdownState]);
 
-  useKeyboardShortcuts({
-      onAdd: canCreate ? () => router.push('/inventory/product/create') : undefined,
-      onEdit: canUpdate ? (item) => router.push(`/inventory/product/edit/${item.id}`) : undefined,
-      onDelete: canDelete ? (item) => { setProductToDelete(item); setDeleteModalOpen(true); } : undefined,
-      onRefresh: () => { fetchProducts(); fetchKpis(); },
-      searchId: "product-search-input",
-      setPageNo,
-      pageNo,
-      totalPages,
-      items: productsData,
-      selectedRowIndex,
-      setSelectedRowIndex,
-      isModalOpen: deleteModalOpen,
-  });
-
-  const fetchProducts = async () => {
+  const fetchProducts = useCallback(async () => {
     setIsLoading(true);
     try {
       const categoryId = categoryFilter ? categoryFilter.value : 'ALL';
@@ -106,9 +106,9 @@ export default function Product() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [pageNo, pageSize, query, statusFilter, categoryFilter, stockFilter, unitFilter]);
 
-  const fetchKpis = async () => {
+  const fetchKpis = useCallback(async () => {
     try {
       const response = await getProductKpisApi();
       if (response.data && response.data.success) {
@@ -117,19 +117,43 @@ export default function Product() {
     } catch (error) {
       console.error('Failed to fetch KPIs:', error);
     }
-  };
+  }, []);
+
+  useKeyboardShortcuts({
+      onAdd: canCreate ? () => router.push('/inventory/product/create') : undefined,
+      onView: canRead ? openBomUsage : undefined,
+      onEdit: canUpdate ? (item) => router.push(`/inventory/product/edit/${item.id}`) : undefined,
+      onDelete: canDelete ? (item) => { setProductToDelete(item); setDeleteModalOpen(true); } : undefined,
+      onRefresh: () => { fetchProducts(); fetchKpis(); },
+      searchId: "product-search-input",
+      setPageNo,
+      pageNo,
+      totalPages,
+      items: productsData,
+      selectedRowIndex,
+      setSelectedRowIndex,
+      isModalOpen: deleteModalOpen || bomUsageModalOpen,
+  });
 
   useEffect(() => {
-    fetchProducts();
-  }, [pageNo, pageSize, query, statusFilter, categoryFilter, stockFilter, unitFilter]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchProducts();
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchProducts]);
 
   useEffect(() => {
-    fetchKpis();
-  }, []); // Refetch KPIs when needed (e.g. after add/edit)
-
-  useEffect(() => {
-    setPageNo(1);
-  }, [query, statusFilter, categoryFilter, stockFilter, unitFilter]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchKpis();
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchKpis]);
 
   const loadCategories = async (input) => {
     try {
@@ -322,7 +346,7 @@ export default function Product() {
     },
     ];
 
-    if (canUpdate || canDelete) {
+    if (canRead || canUpdate || canDelete) {
         columns.push({
             key: 'actions',
             label: 'Action',
@@ -330,7 +354,8 @@ export default function Product() {
             align: 'center',
             onClick: (row, e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
-                const dropdownHeight = 85; 
+                const actionCount = (canRead ? 1 : 0) + (canUpdate ? 1 : 0) + (canDelete ? 1 : 0);
+                const dropdownHeight = actionCount * 38 + 10; 
                 const spaceBelow = window.innerHeight - rect.bottom;
                 
                 let yPos = rect.bottom + window.scrollY;
@@ -340,7 +365,7 @@ export default function Product() {
                 
                 setDropdownState({
                     row,
-                    x: rect.right - 128,
+                    x: rect.right - 144,
                     y: yPos,
                 });
             },
@@ -419,7 +444,7 @@ export default function Product() {
               <AsyncSelectInput
                 ref={categoryRef}
                 value={categoryFilter}
-                onChange={(option) => setCategoryFilter(option || null)}
+                onChange={(option) => { setCategoryFilter(option || null); setPageNo(1); }}
                 defaultOptions={true}
                 loadOptions={loadCategories}
                 placeholder="All categories"
@@ -428,7 +453,7 @@ export default function Product() {
             <Input
               type="select"
               value={stockFilter}
-              onChange={(e) => setStockFilter(e.target.value)}
+              onChange={(e) => { setStockFilter(e.target.value); setPageNo(1); }}
               className="shrink-0 sm:w-32"
               hidePlaceholder={true}
               ref={stockRef}
@@ -441,7 +466,7 @@ export default function Product() {
               <AsyncSelectInput
                 ref={unitRef}
                 value={unitFilter}
-                onChange={(option) => setUnitFilter(option || null)}
+                onChange={(option) => { setUnitFilter(option || null); setPageNo(1); }}
                 defaultOptions={true}
                 loadOptions={loadUnits}
                 placeholder="All units"
@@ -450,7 +475,7 @@ export default function Product() {
             <Input
               type="select"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => { setStatusFilter(e.target.value); setPageNo(1); }}
               className="shrink-0 sm:w-32"
               hidePlaceholder={true}
               ref={statusRef}
@@ -464,6 +489,8 @@ export default function Product() {
           <div className="hidden lg:block">
             <KeyboardShortcutBar
               onAdd={canCreate ? () => router.push('/inventory/product/create') : undefined}
+              onView={canRead ? openBomUsage : undefined}
+              viewLabel="BOM Use"
               onEdit={canUpdate ? (item) => router.push(`/inventory/product/edit/${item.id}`) : undefined}
               onDelete={canDelete ? (item) => { setProductToDelete(item); setDeleteModalOpen(true); } : undefined}
               onRefresh={() => { fetchProducts(); fetchKpis(); }}
@@ -500,10 +527,21 @@ export default function Product() {
 
       {dropdownState && (
         <div
-          className="absolute z-50 bg-white border border-grey-border shadow-lg rounded-md py-1 w-32 flex flex-col"
+          className="absolute z-50 bg-white border border-grey-border shadow-lg rounded-md py-1 w-36 flex flex-col"
           style={{ top: dropdownState.y, left: dropdownState.x }}
           onClick={(e) => e.stopPropagation()}
         >
+          {canRead && (
+            <button
+              className="text-left px-4 py-2 text-sm text-grey-text hover:bg-grey-bg hover:text-grey-text-strong transition-colors flex items-center gap-2 whitespace-nowrap"
+              onClick={() => {
+                openBomUsage(dropdownState.row);
+                setDropdownState(null);
+              }}
+            >
+              <Layers size={14} /> BOM Use
+            </button>
+          )}
           {canUpdate && (
             <button
               className="text-left px-4 py-2 text-sm text-grey-text hover:bg-grey-bg hover:text-grey-text-strong transition-colors flex items-center gap-2"
@@ -529,6 +567,15 @@ export default function Product() {
           )}
         </div>
       )}
+
+      <ProductBomUsageModal
+        open={bomUsageModalOpen}
+        product={productForBomUsage}
+        onClose={() => {
+          setBomUsageModalOpen(false);
+          setProductForBomUsage(null);
+        }}
+      />
 
 
 
