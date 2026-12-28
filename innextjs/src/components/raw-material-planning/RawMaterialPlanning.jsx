@@ -180,7 +180,8 @@ export default function RawMaterialPlanning() {
                 { header: 'Product Code', key: (row) => row.productCode || '', width: 16 },
                 { header: 'Required', key: (row) => `${row.requiredQuantity}${row.unit && row.unit !== 'No Unit' ? ' ' + row.unit : ''}`, width: 12 },
                 { header: 'Reserved', key: (row) => `${row.reservedQuantity}${row.unit && row.unit !== 'No Unit' ? ' ' + row.unit : ''}`, width: 12 },
-                { header: 'In Stock', key: (row) => `${row.availableQuantity}${row.unit && row.unit !== 'No Unit' ? ' ' + row.unit : ''}`, width: 12 },
+                { header: 'Current Stock', key: (row) => `${row.actualStock}${row.unit && row.unit !== 'No Unit' ? ' ' + row.unit : ''}`, width: 14 },
+                { header: 'Sub-BOM Stock', key: (row) => row.subAssemblyStock > 0 ? `${row.subAssemblyStock}${row.unit && row.unit !== 'No Unit' ? ' ' + row.unit : ''}` : '-', width: 15 },
                 { 
                     header: 'Needs To Order', 
                     key: (row) => `${row.needsToOrder}${row.unit && row.unit !== 'No Unit' ? ' ' + row.unit : ''}`, 
@@ -262,9 +263,20 @@ export default function RawMaterialPlanning() {
             label: 'Current STOCK',
             align: 'center',
             render: (item) => {
+                const unitSuffix = item.unit && item.unit !== 'No Unit' ? ` ${item.unit}` : '';
                 return (
                     <div className="flex flex-col items-center">
-                        <span className="font-semibold text-grey-text-strong">{item.actualStock} <span className="text-xs font-normal text-grey-muted">{item.unit !== 'No Unit' ? item.unit : ''}</span></span>
+                        <span className="font-semibold text-grey-text-strong">
+                            {item.actualStock} <span className="text-xs font-normal text-grey-muted">{item.unit !== 'No Unit' ? item.unit : ''}</span>
+                        </span>
+                        {item.subAssemblyStock > 0 && (
+                            <span
+                                title={`${item.subAssemblyStock} covered by parent sub-product stock`}
+                                className="text-[11px] font-medium text-grey-muted mt-0.5"
+                            >
+                                Sub-BOM: <span className="font-semibold text-grey-text-dark">{item.subAssemblyStock}</span>{unitSuffix ? <span className="text-[10px] opacity-80">{unitSuffix}</span> : null}
+                            </span>
+                        )}
                     </div>
                 );
             }

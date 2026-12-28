@@ -47,6 +47,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
                     rootEntries.push({
                         product,
                         isIdentifier: false,
+                        grossRequiredQuantity: requestedQty,
                         requiredQuantity: requestedQty,
                         reservedQuantity: 0
                     });
@@ -65,10 +66,12 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
             }
 
             for (const item of bom.items) {
+                const qtyNeeded = item.quantity * requestedQty;
                 rootEntries.push({
                     product: item.product,
                     isIdentifier: !!item.isIdentifier,
-                    requiredQuantity: item.quantity * requestedQty,
+                    grossRequiredQuantity: qtyNeeded,
+                    requiredQuantity: qtyNeeded,
                     reservedQuantity: reservedParentQty * item.quantity
                 });
             }
@@ -79,6 +82,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
         const addDemand = (e) => {
             const existing = state.get(e.product.id);
             if (existing) {
+                existing.grossRequiredQuantity += e.grossRequiredQuantity;
                 existing.requiredQuantity += e.requiredQuantity;
                 existing.reservedQuantity += e.reservedQuantity;
                 existing.isIdentifier = existing.isIdentifier || e.isIdentifier;
@@ -86,6 +90,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
                 state.set(e.product.id, {
                     product: e.product,
                     isIdentifier: e.isIdentifier,
+                    grossRequiredQuantity: e.grossRequiredQuantity,
                     requiredQuantity: e.requiredQuantity,
                     reservedQuantity: e.reservedQuantity
                 });
@@ -114,7 +119,8 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
             }
         }
 
-        // Shortage-driven expansion: a component's own BOM is only used for the quantity it is short by
+        // Shortage-driven expansion: a component's own BOM builds only its shortage,
+        // while grossRequiredQuantity tracks total BOM requirement for display
         const queue = [...inDegree.entries()].filter(([, d]) => d === 0).map(([id]) => id);
         while (queue.length) {
             const id = queue.shift();
@@ -141,6 +147,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
                         addDemand({
                             product: item.product,
                             isIdentifier: !!item.isIdentifier,
+                            grossRequiredQuantity: node.grossRequiredQuantity * item.quantity,
                             requiredQuantity: shortage * item.quantity,
                             reservedQuantity: subReservedParentQty * item.quantity
                         });
@@ -158,6 +165,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
         let result = [...state.values()].filter(m => !m.expanded).map(m => {
             const actualStock = m.product.stockQuantity || 0;
             const shortage = Math.max(0, m.requiredQuantity + m.reservedQuantity - actualStock);
+            const subCovered = Math.max(0, m.grossRequiredQuantity - m.requiredQuantity);
             return {
                 productId: m.product.id,
                 productName: m.product.name,
@@ -167,7 +175,8 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
                 origin: m.product.origin,
                 isIdentifier: m.isIdentifier,
                 actualStock: round(actualStock),
-                requiredQuantity: round(m.requiredQuantity),
+                subAssemblyStock: round(subCovered),
+                requiredQuantity: round(m.grossRequiredQuantity),
                 reservedQuantity: round(m.reservedQuantity),
                 availableQuantity: round(actualStock),
                 needsToOrder: round(shortage)

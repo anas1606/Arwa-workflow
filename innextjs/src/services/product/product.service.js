@@ -395,4 +395,102 @@ export const getProductKpis = async () => {
     }
 };
 
+export const getProductBomUsage = async (id) => {
+    try {
+        if (typeof id !== 'string' || !id.trim()) {
+            return { success: false, message: 'Product ID is required', status: 400 };
+        }
+
+        const product = await prisma.product.findUnique({
+            where: { id: id.trim() },
+            select: {
+                id: true,
+                name: true,
+                code: true,
+                is_deleted: true,
+                unit: { select: { id: true, name: true, shortName: true } }
+            }
+        });
+
+        if (!product || product.is_deleted) {
+            return { success: false, message: 'Product not found', status: 404 };
+        }
+
+        const [mainBoms, componentUsages] = await Promise.all([
+            prisma.bom.findMany({
+                where: { productId: product.id, is_deleted: false },
+                orderBy: { name: 'asc' },
+                take: 200,
+                select: {
+                    id: true,
+                    name: true,
+                    note: true,
+                    _count: { select: { items: true } }
+                }
+            }),
+            prisma.bomItem.findMany({
+                where: {
+                    productId: product.id,
+                    bom: {
+                        is_deleted: false,
+                        product: { is_deleted: false }
+                    }
+                },
+                orderBy: { bom: { name: 'asc' } },
+                take: 200,
+                select: {
+                    id: true,
+                    quantity: true,
+                    isIdentifier: true,
+                    bom: {
+                        select: {
+                            id: true,
+                            name: true,
+                            product: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    code: true,
+                                    unit: { select: { id: true, name: true, shortName: true } }
+                                }
+                            },
+                            _count: { select: { items: true } }
+                        }
+                    }
+                }
+            })
+        ]);
+
+        return {
+            success: true,
+            data: {
+                product: {
+                    id: product.id,
+                    name: product.name,
+                    code: product.code,
+                    unit: product.unit
+                },
+                asMainProduct: mainBoms.map((b) => ({
+                    bomId: b.id,
+                    bomName: b.name,
+                    itemsCount: b._count?.items || 0,
+                    note: b.note || null
+                })),
+                asComponent: componentUsages.map((u) => ({
+                    bomItemId: u.id,
+                    bomId: u.bom.id,
+                    bomName: u.bom.name,
+                    quantity: u.quantity,
+                    isIdentifier: Boolean(u.isIdentifier),
+                    bomItemsCount: u.bom._count?.items || 0,
+                    mainProduct: u.bom.product || null
+                }))
+            }
+        };
+    } catch (error) {
+        console.error('Error in getProductBomUsage service:', error);
+        return { success: false, message: 'An internal server error occurred while fetching product BOM usage.', status: 500 };
+    }
+};
+
 
