@@ -48,7 +48,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
                         product,
                         isIdentifier: false,
                         grossRequiredQuantity: requestedQty,
-                        requiredQuantity: requestedQty,
+                        subAssemblyStock: 0,
                         reservedQuantity: 0
                     });
                 }
@@ -71,7 +71,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
                     product: item.product,
                     isIdentifier: !!item.isIdentifier,
                     grossRequiredQuantity: qtyNeeded,
-                    requiredQuantity: qtyNeeded,
+                    subAssemblyStock: 0,
                     reservedQuantity: reservedParentQty * item.quantity
                 });
             }
@@ -83,7 +83,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
             const existing = state.get(e.product.id);
             if (existing) {
                 existing.grossRequiredQuantity += e.grossRequiredQuantity;
-                existing.requiredQuantity += e.requiredQuantity;
+                existing.subAssemblyStock += e.subAssemblyStock;
                 existing.reservedQuantity += e.reservedQuantity;
                 existing.isIdentifier = existing.isIdentifier || e.isIdentifier;
             } else {
@@ -91,7 +91,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
                     product: e.product,
                     isIdentifier: e.isIdentifier,
                     grossRequiredQuantity: e.grossRequiredQuantity,
-                    requiredQuantity: e.requiredQuantity,
+                    subAssemblyStock: e.subAssemblyStock,
                     reservedQuantity: e.reservedQuantity
                 });
             }
@@ -119,8 +119,8 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
             }
         }
 
-        // Shortage-driven expansion: a component's own BOM builds only its shortage,
-        // while grossRequiredQuantity tracks total BOM requirement for display
+        // Shortage-driven expansion: when a sub-assembly has a net shortage, pass its gross demand,
+        // reserved demand, and existing stock (direct + ancestor sub-BOMs) separately to its children
         const queue = [...inDegree.entries()].filter(([, d]) => d === 0).map(([id]) => id);
         while (queue.length) {
             const id = queue.shift();
@@ -129,7 +129,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
 
             if (node) {
                 const actualStock = node.product.stockQuantity || 0;
-                const shortage = Math.max(0, node.requiredQuantity + node.reservedQuantity - actualStock);
+                const shortage = Math.max(0, node.grossRequiredQuantity + node.reservedQuantity - node.subAssemblyStock - actualStock);
                 if (shortage > 0 && items.length > 0) {
                     // The missing units are built from the sub-BOM, so this row itself is not shown
                     node.expanded = true;
@@ -143,13 +143,14 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
                         }
                     }
 
+                    const coveredUnits = node.subAssemblyStock + actualStock;
                     for (const item of items) {
                         addDemand({
                             product: item.product,
                             isIdentifier: !!item.isIdentifier,
                             grossRequiredQuantity: node.grossRequiredQuantity * item.quantity,
-                            requiredQuantity: shortage * item.quantity,
-                            reservedQuantity: subReservedParentQty * item.quantity
+                            subAssemblyStock: coveredUnits * item.quantity,
+                            reservedQuantity: (node.reservedQuantity + subReservedParentQty) * item.quantity
                         });
                     }
                 }
@@ -164,8 +165,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
 
         let result = [...state.values()].filter(m => !m.expanded).map(m => {
             const actualStock = m.product.stockQuantity || 0;
-            const shortage = Math.max(0, m.requiredQuantity + m.reservedQuantity - actualStock);
-            const subCovered = Math.max(0, m.grossRequiredQuantity - m.requiredQuantity);
+            const shortage = Math.max(0, m.grossRequiredQuantity + m.reservedQuantity - m.subAssemblyStock - actualStock);
             return {
                 productId: m.product.id,
                 productName: m.product.name,
@@ -175,7 +175,7 @@ export const calculateRawMaterialPlanning = async ({ products, isReserved, origi
                 origin: m.product.origin,
                 isIdentifier: m.isIdentifier,
                 actualStock: round(actualStock),
-                subAssemblyStock: round(subCovered),
+                subAssemblyStock: round(m.subAssemblyStock),
                 requiredQuantity: round(m.grossRequiredQuantity),
                 reservedQuantity: round(m.reservedQuantity),
                 availableQuantity: round(actualStock),
