@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
-import { Plus, Trash2, Calculator, Filter, FileSpreadsheet, FileText, ChevronDown } from 'lucide-react';
+import { Plus, Trash2, Calculator, Filter, FileSpreadsheet, FileText, ChevronDown, Info } from 'lucide-react';
 import AsyncSelectInput from '@/common/input/AsyncSelectInput';
 import Input from '@/common/input/Input';
 import Button from '@/common/buttons/Button';
 import CommonTable from '@/common/table/CommonTable';
+import StockBreakdownModal from '@/components/raw-material-planning/modal/StockBreakdownModal';
 import { getProductsApi, calculateRawMaterialPlanningApi } from '@/lib/fetcher';
 import { toast } from 'sonner';
 import { usePermission } from '@/hooks/usePermission';
@@ -33,6 +34,9 @@ function FilterSelect({ id, label, value, onChange, options }) {
 
 import { KeyboardShortcutBar, useKeyboardShortcuts } from '@/common/KeyboardShortcut';
 
+const roundQty = (n) => Math.round((n + Number.EPSILON) * 10000) / 10000;
+const formatQtyWithUnit = (val, unit) => `${val}${unit && unit !== 'No Unit' ? ` ${unit}` : ''}`;
+
 export default function RawMaterialPlanning() {
     const { canRead, isLoading: isPermissionLoading } = usePermission('raw_material_planning');
 
@@ -49,6 +53,8 @@ export default function RawMaterialPlanning() {
     const [isLoading, setIsLoading] = useState(false);
     const [hasCalculated, setHasCalculated] = useState(false);
     const [isExporting, setIsExporting] = useState(null); // 'pdf' | 'excel' | null
+    const [stockModalItem, setStockModalItem] = useState(null);
+    const [lastQueryPayload, setLastQueryPayload] = useState(null);
 
     useEffect(() => {
         let active = true;
@@ -128,6 +134,7 @@ export default function RawMaterialPlanning() {
         };
 
         try {
+            setLastQueryPayload({ products: payload.products, isReserved: payload.isReserved });
             const res = await calculateRawMaterialPlanningApi(payload);
             if (res.data?.success) {
                 setPlanningData(res.data.data);
@@ -178,13 +185,14 @@ export default function RawMaterialPlanning() {
                 { header: 'Product Name', key: 'productName', width: 34, align: 'left' },
                 { header: 'Product Image', key: 'image', isImage: true, width: 16 },
                 { header: 'Product Code', key: (row) => row.productCode || '', width: 16 },
-                { header: 'Required', key: (row) => `${row.requiredQuantity}${row.unit && row.unit !== 'No Unit' ? ' ' + row.unit : ''}`, width: 12 },
-                { header: 'Reserved', key: (row) => `${row.reservedQuantity}${row.unit && row.unit !== 'No Unit' ? ' ' + row.unit : ''}`, width: 12 },
-                { header: 'Current Stock', key: (row) => `${row.actualStock}${row.unit && row.unit !== 'No Unit' ? ' ' + row.unit : ''}`, width: 14 },
-                { header: 'Sub-BOM Stock', key: (row) => row.subAssemblyStock > 0 ? `${row.subAssemblyStock}${row.unit && row.unit !== 'No Unit' ? ' ' + row.unit : ''}` : '-', width: 15 },
+                { header: 'Required', key: (row) => formatQtyWithUnit(row.requiredQuantity, row.unit), width: 12 },
+                { header: 'Reserved', key: (row) => formatQtyWithUnit(row.reservedQuantity, row.unit), width: 12 },
+                { header: 'Current Stock', key: (row) => formatQtyWithUnit(row.actualStock, row.unit), width: 14 },
+                { header: 'Sub-BOM Stock', key: (row) => (row.subAssemblyStock > 0 ? formatQtyWithUnit(row.subAssemblyStock, row.unit) : '-'), width: 14 },
+                { header: 'Total Stock', key: (row) => formatQtyWithUnit(row.subAssemblyStock > 0 ? roundQty(row.actualStock + row.subAssemblyStock) : row.actualStock, row.unit), width: 14 },
                 { 
                     header: 'Needs To Order', 
-                    key: (row) => `${row.needsToOrder}${row.unit && row.unit !== 'No Unit' ? ' ' + row.unit : ''}`, 
+                    key: (row) => formatQtyWithUnit(row.needsToOrder, row.unit), 
                     width: 16, 
                     style: (val, row) => row.needsToOrder > 0 
                         ? { fontColor: 'FFDC2626', pdfColor: [220, 38, 38], bold: true } 
@@ -263,21 +271,55 @@ export default function RawMaterialPlanning() {
             label: 'Current STOCK',
             align: 'center',
             render: (item) => {
-                const unitSuffix = item.unit && item.unit !== 'No Unit' ? ` ${item.unit}` : '';
+                const unit = item.unit && item.unit !== 'No Unit' ? item.unit : '';
+                const hasSubStock = item.subAssemblyStock > 0;
+                const totalStock = roundQty(item.actualStock + item.subAssemblyStock);
+                const openBreakdown = (e) => {
+                    e.stopPropagation();
+                    setStockModalItem(item);
+                };
+
                 return (
-                    <div className="flex flex-col items-center">
-                        <span className="font-semibold text-grey-text-strong">
-                            {item.actualStock} <span className="text-xs font-normal text-grey-muted">{item.unit !== 'No Unit' ? item.unit : ''}</span>
-                        </span>
-                        {item.subAssemblyStock > 0 && (
-                            <span
-                                title={`${item.subAssemblyStock} covered by parent sub-product stock`}
-                                className="text-[11px] font-medium text-grey-muted mt-0.5"
-                            >
-                                Sub-BOM: <span className="font-semibold text-grey-text-dark">{item.subAssemblyStock}</span>{unitSuffix ? <span className="text-[10px] opacity-80">{unitSuffix}</span> : null}
+                    <button
+                        type="button"
+                        onClick={openBreakdown}
+                        title={
+                            hasSubStock
+                                ? `${item.actualStock} in stock + ${item.subAssemblyStock} from Sub-BOM = ${totalStock} total (click for details)`
+                                : 'Click to view stock calculation details'
+                        }
+                        aria-label={`View stock calculation for ${item.productName}`}
+                        className="group inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1 transition-colors hover:bg-primary/5 cursor-pointer whitespace-nowrap"
+                    >
+                        {hasSubStock ? (
+                            <div className="inline-flex items-center justify-center gap-2">
+                                <div className="flex flex-col items-end leading-tight tabular-nums">
+                                    <span className="text-xs font-semibold text-grey-text-strong">
+                                        {item.actualStock} {unit && <span className="text-[11px] font-normal text-grey-muted">{unit}</span>}
+                                    </span>
+                                    <span className="text-xs font-medium text-grey-muted mt-0.5">
+                                        {item.subAssemblyStock} {unit && <span className="text-[11px] font-normal text-grey-muted/80">{unit}</span>}
+                                    </span>
+                                </div>
+                                <span className="text-xs font-semibold text-grey-muted">=</span>
+                                <span className="font-bold text-grey-text-strong tabular-nums group-hover:text-primary transition-colors">
+                                    {totalStock} {unit && <span className="text-xs font-normal text-grey-muted">{unit}</span>}
+                                </span>
+                            </div>
+                        ) : (
+                            <span className="font-semibold text-grey-text-strong tabular-nums group-hover:text-primary transition-colors">
+                                {item.actualStock} {unit && <span className="text-xs font-normal text-grey-muted">{unit}</span>}
                             </span>
                         )}
-                    </div>
+                        <Info
+                            size={13}
+                            className={`shrink-0 transition-colors ${
+                                hasSubStock
+                                    ? 'text-primary/70 group-hover:text-primary'
+                                    : 'text-grey-muted/40 group-hover:text-primary'
+                            }`}
+                        />
+                    </button>
                 );
             }
         },
@@ -493,6 +535,14 @@ export default function RawMaterialPlanning() {
                     />
                 </div>
             </div>
+
+            <StockBreakdownModal
+                open={Boolean(stockModalItem)}
+                item={stockModalItem}
+                isReserved={isReserved}
+                queryPayload={lastQueryPayload}
+                onClose={() => setStockModalItem(null)}
+            />
         </>
     );
 }

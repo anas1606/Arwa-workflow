@@ -27,6 +27,43 @@ const moduleMap = {
     '/api/v1/raw-material-planning': 'raw_material_planning',
 };
 
+const verifyAuthWithFallback = async (req, authHeader) => {
+    const candidates = [];
+    if (!process.env.VERCEL) {
+        const hostHeader = req.headers.get('host');
+        const forwardedHost = req.headers.get('x-forwarded-host');
+        // Behind tunnels/proxies (devtunnels, ngrok, cloudflare), prefer local loopback
+        // so middleware doesn't call back through external tunnel auth/warning pages.
+        if (hostHeader && forwardedHost && hostHeader !== forwardedHost) {
+            candidates.push(`http://${hostHeader}/api/v1/auth/verify`);
+        }
+        const port = process.env.PORT || req.nextUrl.port || '3000';
+        candidates.push(`http://127.0.0.1:${port}/api/v1/auth/verify`);
+    }
+    candidates.push(new URL('/api/v1/auth/verify', req.url).toString());
+
+    const uniqueCandidates = [...new Set(candidates)];
+    let lastRes = null;
+
+    for (const url of uniqueCandidates) {
+        try {
+            const res = await fetch(url, {
+                headers: { authorization: authHeader },
+                cache: 'no-store'
+            });
+            const contentType = res.headers.get('content-type') || '';
+            if (contentType.includes('application/json')) {
+                return res;
+            }
+            lastRes = res;
+        } catch {
+            // Try next candidate if local host/port doesn't match
+        }
+    }
+
+    return lastRes;
+};
+
 export async function middleware(req) {
     const { pathname } = req.nextUrl;
 
@@ -47,13 +84,10 @@ export async function middleware(req) {
         // jwtVerify throws an error if the signature is invalid or token is expired
         const { payload: decoded } = await jwtVerify(token, secret);
 
-        // Check against the database by calling the verify endpoint
-        const verifyUrl = new URL('/api/v1/auth/verify', req.url);
-        const verifyRes = await fetch(verifyUrl.toString(), {
-            headers: { authorization: authHeader }
-        });
+        // Check against the database by calling the verify endpoint (via local loopback when behind a tunnel)
+        const verifyRes = await verifyAuthWithFallback(req, authHeader);
 
-        if (!verifyRes.ok) {
+        if (!verifyRes || !verifyRes.ok) {
             return NextResponse.json({ success: false, message: 'Unauthorized: User is inactive or deleted' }, { status: 401 });
         }
 

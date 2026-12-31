@@ -151,8 +151,11 @@ export const getProductBomUsageApi = async (id) => {
 export const createProductApi = (payload) => userPostFormData("product", payload);
 
 export const updateProductApi = async (id, payload) => {
+  if (payload instanceof FormData) {
+    return await userPutFormData(`product/${id}`, payload);
+  }
   const formData = new FormData();
-  Object.entries(payload).forEach(([key, value]) => {
+  Object.entries(payload || {}).forEach(([key, value]) => {
     if (value !== undefined && value !== null) {
       formData.append(key, typeof value === 'object' ? JSON.stringify(value) : value);
     }
@@ -388,3 +391,5 @@ export const updateJobWorkApi = async (id, payload) => {
 export const deleteJobWorkApi = (id, deletedBy = null) => deleteData(`job-work/${id}`, { data: { deletedBy } });
 
 export const calculateRawMaterialPlanningApi = (payload) => postData("raw-material-planning", payload);
+
+export const getRawMaterialStockBreakdownApi = (payload) => postData("raw-material-planning/stock-breakdown", payload);
